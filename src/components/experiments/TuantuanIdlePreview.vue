@@ -1,58 +1,32 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { createLayeredMotion, type Reaction } from "./layeredMotion";
-import bodyBase from "../../assets/experiments/tuantuan-fin/body-base.png";
-import leftFin from "../../assets/experiments/tuantuan-fin/left-pectoral-fin.png";
-import rightFin from "../../assets/experiments/tuantuan-idle/right-pectoral-fin.png";
-import tailFan from "../../assets/experiments/tuantuan-idle/tail-fan.png";
+import original from "../../assets/fish/tuantuan-cropped.png";
 
-type Part = {
-  id: "body" | "left-fin" | "right-fin" | "tail";
-  src: string;
-  sourceWidth: number;
-  sourceHeight: number;
-  x: number;
-  y: number;
-  scale: number;
-  z: number;
-  pivot: [number, number];
-  baseRotation: number;
-  seconds: number;
-  degrees: number;
-};
-
-// P1-05D-01: provisional assembly on a 280 x 280 CSS design canvas.
-// Every position, scale, layer order and pivot below is UNVERIFIED artwork fitting.
-// These concept parts do not reproduce the official painting pixel for pixel.
-// No reference overlay or joint mask is used; root seams remain visible for review.
-const parts: Part[] = [
-  { id: "tail", src: tailFan, sourceWidth: 321, sourceHeight: 430, x: 154, y: 55, scale: 0.32, z: 1, pivot: [20, 50], baseRotation: 0, seconds: 5.7, degrees: 3 },
-  { id: "body", src: bodyBase, sourceWidth: 454, sourceHeight: 374, x: 46, y: 66, scale: 0.36, z: 2, pivot: [50, 55], baseRotation: 0, seconds: 4.8, degrees: 0 },
-  { id: "left-fin", src: leftFin, sourceWidth: 138, sourceHeight: 100, x: 29, y: 166, scale: 0.36, z: 3, pivot: [90, 14], baseRotation: 0, seconds: 2.6, degrees: 4 },
-  { id: "right-fin", src: rightFin, sourceWidth: 144, sourceHeight: 98, x: 160, y: 173, scale: 0.36, z: 4, pivot: [10, 14], baseRotation: 0, seconds: 3.2, degrees: -4 },
+// All clip paths, anchors and the comparison image share the original artwork's
+// coordinate system. Only the fin roots overlap, so they stay covered when turning.
+const id = useId();
+const clip = (name: string) => `url(#${id}-${name})`;
+const artwork = ref<HTMLElement>();
+const reference = ref(false);
+const fins = [
+  { name: "tail", pivot: "962px 720px", cycle: "4.6s", swing: "2.4deg",
+    path: "M1014 407 L1078 240 H1311 V1128 H918 L886 977 L872 928 L836 891 L909 545 Z" },
+  { name: "dorsal", pivot: "824px 407px", cycle: "5.2s", swing: "1.4deg",
+    path: "M546 0 H1052 L1043 422 Q1037 584 920 603 L497 319 Z" },
+  { name: "left", pivot: "204px 850px", cycle: "2.6s", swing: "4deg",
+    path: "M0 694 L135 703 Q166 786 235 828 L224 935 L177 984 L154 1011 H0 Z" },
+  { name: "right", pivot: "645px 935px", cycle: "3.2s", swing: "-4deg",
+    path: "M606 913 C735 861 839 840 899 949 L897 1128 H641 L622 1056 Q596 986 606 913 Z" },
 ];
-
-function partStyle(part: Part): CSSProperties {
-  return {
-    left: `${part.x / 280 * 100}%`,
-    top: `${part.y / 280 * 100}%`,
-    width: `${part.sourceWidth * part.scale / 280 * 100}%`,
-    height: `${part.sourceHeight * part.scale / 280 * 100}%`,
-    zIndex: part.z,
-    transform: `rotate(${part.baseRotation}deg)`,
-    transformOrigin: `${part.pivot[0]}% ${part.pivot[1]}%`,
-    "--part-origin": `${part.pivot[0]}% ${part.pivot[1]}%`,
-    "--cycle": `${part.seconds}s`,
-    "--swing": `${part.degrees}deg`,
-  };
-}
+const torso = "M0 0 H558 L581 275 C752 286 892 421 947 564 C1027 649 963 719 932 824 Q917 888 876 930 Q814 839 658 909 L618 921 Q614 1005 642 1057 L633 1128 H174 L175 973 Q229 931 222 849 Q118 796 97 710 H0 Z";
 
 const stage = ref<HTMLElement>();
 const playing = ref(true);
 const assembly = ref(false);
 const reduced = ref(false);
 const hidden = ref(document.hidden);
-const running = computed(() => playing.value && !assembly.value && !reduced.value && !hidden.value);
+const running = computed(() => playing.value && !assembly.value && !reference.value && !reduced.value && !hidden.value);
 const mood = ref<Reaction>("relaxed");
 const labels = { relaxed: "放松", curious: "好奇", content: "享受抚摸", surprised: "吓了一跳" };
 let motion = createLayeredMotion();
@@ -61,18 +35,19 @@ let lastFrame = 0;
 let demo: { fast: boolean; start: number } | undefined;
 let media: MediaQueryList | undefined;
 let mask: ImageData | undefined;
-const body = parts.find(p => p.id === "body")!;
+const maskWidth = 328;
+const maskHeight = 282;
 
 function loadMask(event: Event) {
   const img = event.target;
   if (!(img instanceof HTMLImageElement)) return;
   const canvas = document.createElement("canvas");
-  canvas.width = img.naturalWidth;
-  canvas.height = img.naturalHeight;
+  canvas.width = maskWidth;
+  canvas.height = maskHeight;
   try {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    ctx.drawImage(img, 0, 0);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     mask = ctx.getImageData(0, 0, canvas.width, canvas.height);
   } catch (error) {
     console.error("分层实验无法读取鱼身透明度", error);
@@ -105,11 +80,12 @@ function tick(now: number) {
   mood.value = pose.mood;
   const set = (key: string, value: number, unit = "deg") =>
     el.style.setProperty("--" + key, value.toFixed(3) + unit);
-  set("left", pose.left);
-  set("right", pose.right);
-  set("tail", pose.tail);
-  set("look-x", pose.lookX, "px");
-  set("look-y", pose.lookY, "px");
+  set("left", pose.left * 0.72);
+  set("right", pose.right * 0.65);
+  set("tail", pose.tail * 0.55);
+  set("dorsal", -pose.tail * 0.2);
+  set("look-x", pose.lookX * 3.5, "px");
+  set("look-y", pose.lookY * 3.5, "px");
   set("lid", pose.lids, "");
   lastFrame = now;
   if (!pose.settled || demo) schedule();
@@ -129,19 +105,20 @@ function release() {
 }
 
 function move(event: PointerEvent) {
-  if (!running.value || !stage.value || !mask) return;
-  if (event.buttons || event.pointerType !== "mouse") return release();
-  const box = stage.value.getBoundingClientRect();
+  if (!running.value || !artwork.value || !mask) return;
+  const touch = event.pointerType === "touch" && event.isPrimary;
+  if (!touch && (event.buttons || event.pointerType !== "mouse")) return release();
+  const box = artwork.value.getBoundingClientRect();
   if (!box.width || !box.height) return;
-  const x = (event.clientX - box.left) * 280 / box.width;
-  const y = (event.clientY - box.top) * 280 / box.height;
-  const col = Math.floor((x - body.x) / body.scale);
-  const row = Math.floor((y - body.y) / body.scale);
-  // Use the resting silhouette so idle breathing cannot generate artificial strokes.
+  const u = (event.clientX - box.left) / box.width;
+  const v = (event.clientY - box.top) / box.height;
+  // A fixed alpha map keeps the fins' own movement from inventing strokes.
+  const col = Math.floor(u * mask.width);
+  const row = Math.floor(v * mask.height);
   if (col < 0 || row < 0 || col >= mask.width || row >= mask.height
     || mask.data[4 * (row * mask.width + col) + 3] < 64) return leave();
   if (demo) release();
-  motion.move(x, y, event.timeStamp);
+  motion.move(26 + u * 228, 27 + v * 196, event.timeStamp);
   schedule();
 }
 
@@ -165,7 +142,7 @@ function syncVisibility() { hidden.value = document.hidden; }
 function syncPreference() { reduced.value = media?.matches ?? false; }
 
 watch(running, value => { if (value) schedule(); else stop(); });
-watch([reduced, assembly, hidden], () => {
+watch([reduced, assembly, reference, hidden], () => {
   motion = createLayeredMotion();
   mood.value = "relaxed";
   stage.value?.removeAttribute("style");
@@ -188,30 +165,64 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="idle-preview" :class="{ assembly }" :style="{ '--idle-play-state': running ? 'running' : 'paused' }">
-    <div ref="stage" class="idle-stage" role="img" aria-label="分层团团实验，装配待验收"
-      @pointermove="move" @pointerleave="leave" @pointerdown="release" @pointercancel="release">
-      <div v-for="part in parts" :key="part.id" class="part" :class="part.id" :style="partStyle(part)">
-        <div class="response">
-          <img class="motion" :src="part.src" alt="" :draggable="false" @load="part.id === 'body' && loadMask($event)" />
-        </div>
-      </div>
-      <div v-if="!assembly" class="face" aria-hidden="true">
-        <span class="eye far"></span>
-        <span class="eye near"></span>
-        <span class="mouth"></span>
+  <div class="idle-preview" :class="{ assembly, reference }" :style="{ '--idle-play-state': running ? 'running' : 'paused' }">
+    <div ref="stage" class="idle-stage" role="img" :aria-label="reference ? '团团原画' : '团团分层互动预览'"
+      @pointermove="move" @pointerleave="leave" @pointerdown="release" @pointerup="release" @pointercancel="release">
+      <div ref="artwork" class="artwork">
+        <img :src="original" :class="{ hidden: !reference }" :draggable="false" alt="" @load="loadMask" />
+        <svg v-show="!reference" viewBox="0 0 1311 1128" aria-hidden="true">
+          <defs>
+            <image :id="id + '-art'" :href="original" width="1311" height="1128" />
+            <clipPath :id="id + '-torso'"><path :d="torso" /></clipPath>
+            <clipPath v-for="fin in fins" :id="id + '-' + fin.name" :key="fin.name">
+              <path :d="fin.path" />
+            </clipPath>
+            <clipPath :id="id + '-far'">
+              <path d="M146 631 C138 561 189 484 242 476 C326 462 322 654 246 665 Q174 680 146 631 Z" />
+            </clipPath>
+            <clipPath :id="id + '-near'">
+              <path d="M470 701 C473 601 558 532 628 576 Q697 613 705 728 Q648 806 529 761 Q478 742 470 701 Z" />
+            </clipPath>
+            <linearGradient :id="id + '-far-skin'" gradientUnits="userSpaceOnUse" x1="0" y1="475" x2="0" y2="669">
+              <stop stop-color="#fff0dd" /><stop offset=".7" stop-color="#ffebdb" /><stop offset="1" stop-color="#ffcfb9" />
+            </linearGradient>
+            <linearGradient :id="id + '-near-skin'" gradientUnits="userSpaceOnUse" x1="0" y1="559" x2="0" y2="778">
+              <stop stop-color="#ffe3ce" /><stop offset=".6" stop-color="#ffdecb" /><stop offset="1" stop-color="#ffab99" />
+            </linearGradient>
+          </defs>
+          <g class="breathing">
+            <g v-for="fin in fins" :key="fin.name" :class="['part', fin.name]"
+              :style="{ '--pivot': fin.pivot, '--cycle': fin.cycle, '--swing': fin.swing }">
+              <g class="sway">
+                <use :href="'#' + id + '-art'" :clip-path="clip(fin.name)" />
+              </g>
+            </g>
+            <use :href="'#' + id + '-art'" :clip-path="clip('torso')" />
+            <g v-if="!assembly">
+              <g v-for="eye in ['far', 'near']" :key="eye">
+                <rect width="1311" height="1128" :fill="clip(eye + '-skin')" :clip-path="clip(eye)" />
+                <g :class="['eye', eye]">
+                  <use :href="'#' + id + '-art'" :clip-path="clip(eye)" />
+                </g>
+              </g>
+            </g>
+          </g>
+        </svg>
       </div>
     </div>
     <div class="controls" data-no-window-drag>
-      <span>{{ assembly ? "静态装配" : reduced ? "已减少动态" : !playing ? "已暂停" : labels[mood] }} · 分层实验，配准待验收</span>
+      <span>{{ reference ? "正式原画" : assembly ? "静态装配" : reduced ? "已减少动态" : !playing ? "已暂停" : labels[mood] }}</span>
       <div>
         <button type="button" :disabled="!running" @click="preview(false)">试轻抚</button>
         <button type="button" :disabled="!running" @click="preview(true)">试快扫</button>
-        <button type="button" :disabled="reduced || assembly" :aria-pressed="playing" @click="playing = !playing">
+        <button type="button" :disabled="reduced || assembly || reference" :aria-pressed="playing" @click="playing = !playing">
           {{ playing ? "暂停" : "继续" }}
         </button>
-        <button type="button" :aria-pressed="assembly" @click="assembly = !assembly">
+        <button type="button" :disabled="reference" :aria-pressed="assembly" @click="assembly = !assembly">
           {{ assembly ? "返回互动" : "静态装配" }}
+        </button>
+        <button type="button" :aria-pressed="reference" @click="reference = !reference">
+          {{ reference ? "返回分层" : "原画对照" }}
         </button>
       </div>
     </div>
@@ -219,54 +230,44 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.idle-preview, .response {
-  position: relative;
-  width: 100%;
-  height: 100%;
-}
-
+.idle-preview { position: relative; width: 100%; height: 100%; }
 .idle-stage { position: absolute; inset: 0; }
-.part, .face { position: absolute; pointer-events: none; }
-.response { transform-origin: var(--part-origin); }
-.left-fin .response { transform: rotate(var(--left, 0deg)); }
-.right-fin .response { transform: rotate(var(--right, 0deg)); }
-.tail .response { transform: rotate(var(--tail, 0deg)); }
-
-.motion {
-  display: block;
+.artwork {
+  position: absolute;
+  left: calc(26 / 280 * 100%);
+  top: calc(27 / 280 * 100%);
+  width: calc(228 / 280 * 100%);
+  aspect-ratio: 1311 / 1128;
+  touch-action: none;
+}
+.artwork img, .artwork svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   user-select: none;
-  transform-origin: var(--part-origin);
+  pointer-events: none;
+}
+.artwork svg { overflow: visible; }
+.hidden { visibility: hidden; }
+.part, .sway { transform-origin: var(--pivot); }
+.left { transform: rotate(var(--left, 0deg)); }
+.right { transform: rotate(var(--right, 0deg)); }
+.tail { transform: rotate(var(--tail, 0deg)); }
+.dorsal { transform: rotate(var(--dorsal, 0deg)); }
+.sway {
   animation: idle-sway var(--cycle) ease-in-out infinite;
   animation-play-state: var(--idle-play-state);
 }
-
-.body .motion { animation-name: idle-breathe; }
-.assembly .motion { animation: none; }
-
-/* Sample only the face features from the existing 1311 × 1128 artwork.
-   Keep skin edges soft, without editing or exporting a second copy of the asset. */
-.face { inset: 0; z-index: 5; }
-.face span {
-  position: absolute;
-  background-image: url("../../assets/fish/tuantuan-cropped.png");
-  background-repeat: no-repeat;
-  mask-image: radial-gradient(ellipse closest-side, black 72%, transparent 100%);
+.breathing {
+  transform-origin: 540px 625px;
+  animation: idle-breathe 4.8s ease-in-out infinite;
+  animation-play-state: var(--idle-play-state);
 }
+.assembly .sway, .assembly .breathing { animation: none; }
+.far { transform-origin: 231px 574px; }
+.near { transform-origin: 580px 673px; }
 .eye { transform: translate(var(--look-x, 0px), var(--look-y, 0px)) scaleY(var(--lid, 1)); }
-.far {
-  left: 25%; top: 39%; width: 14.3%; height: 17.9%;
-  background-size: 595.91% 402.86%; background-position: 11% 51.3%;
-}
-.near {
-  left: 42%; top: 41%; width: 19.3%; height: 18.6%;
-  background-size: 437% 376%; background-position: 42.5% 62.6%;
-}
-.mouth {
-  left: 35.2%; top: 51%; width: 9%; height: 9.5%;
-  background-size: 936.43% 752%; background-position: 24.8% 64.8%;
-}
 
 .controls {
   position: absolute;
@@ -282,7 +283,8 @@ onBeforeUnmount(() => {
   background: #fff8ed;
 }
 .controls button {
-  margin: 4px 2px 0;
+  margin: 3px 1px 0;
+  padding-inline: 4px;
   color: inherit;
   font: inherit;
   border: 1px solid #84634b;
@@ -291,7 +293,7 @@ onBeforeUnmount(() => {
 .controls button:disabled { opacity: 0.65; cursor: default; }
 .controls button:hover:enabled { background: #ffe4bb; }
 @media (prefers-reduced-motion: reduce) {
-  .motion { animation: none; }
+  .sway, .breathing { animation: none; }
 }
 
 @keyframes idle-sway {
