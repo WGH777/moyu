@@ -7,6 +7,7 @@ import Fish from "./components/experiments/TuantuanIdlePreview.vue";
 import Lagoon from "./pet/Lagoon.vue";
 import Glyph from "./pet/Glyph.vue";
 import { cleanName, constrain, expressions, faces, type Expression } from "./pet/life";
+import { gesture, isTap, type Gesture } from "./pet/interaction";
 import { useCompanion } from "./pet/useCompanion";
 import { useFloatingWindow } from "./pet/useFloatingWindow";
 import "./pet/shore.css";
@@ -15,7 +16,7 @@ const native = isTauri();
 const { onPointerDown } = useWindowDrag();
 const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
-const { profile, stored, bond, face, resting, asleep, paused, gain, speech, reaction, reduced,
+const { profile, stored, bond, face, resting, asleep, paused, gain, meal, speech, reaction, reduced,
   quiet, touch, say, express, reward, chime, stroke, toggleSound } = useCompanion(current);
 const water = ref<HTMLElement>();
 const swimmer = ref<HTMLElement>();
@@ -23,7 +24,6 @@ const fish = ref<InstanceType<typeof Fish>>();
 const dialog = ref<HTMLDialogElement>();
 const pinned = ref(false);
 const editing = ref("");
-const meal = ref(false);
 const mini = ref(native);
 const playing = ref(false);
 const score = ref(0);
@@ -36,8 +36,7 @@ const shells = ["晨光", "晚霞", "月夜"];
 const coats = ["金橘", "樱桃", "蓝莓"];
 const petMotion = computed(() => [face.value, "coat" + profile.coat, { dragging: dragging.value }]);
 const message = computed(() => paused.value ? "已暂停" : playing.value ? "戳破泡泡  " + score.value + " / 5" : speech.value);
-let start: { id: number; x: number; y: number; left: number; top: number; at: number } | undefined;
-let mealTimer = 0;
+let start: { mode: Gesture; id: number; x: number; y: number; left: number; top: number; at: number } | undefined;
 let tapIndex = 0;
 let observer: ResizeObserver | undefined;
 let motionQuery: MediaQueryList;
@@ -55,27 +54,32 @@ function place(x = 0, y = 0) {
 }
 function recenter() { place(); }
 function press(e: PointerEvent) {
-  if (paused.value || !e.isPrimary || e.button !== 0 || !fish.value?.hit(e)) return;
+  if (start || paused.value || !e.isPrimary || e.button !== 0 || !fish.value?.hit(e)) return;
   touch();
-  start = { id:e.pointerId, x:e.clientX, y:e.clientY, left:spot.value.x, top:spot.value.y, at:performance.now() };
+  start = { mode:"pending", id:e.pointerId, x:e.clientX, y:e.clientY, left:spot.value.x, top:spot.value.y, at:e.timeStamp };
   if (native && e.pointerType === "mouse") {
     nativeMove = true;
     onPointerDown(e);
     return;
   }
   // Keep touch events on the artwork so its stroke handler still receives them.
-  (e.target as Element).setPointerCapture(e.pointerId);
+  try { (e.target as Element).setPointerCapture(e.pointerId); }
+  catch { cancel(); }
 }
 function move(e: PointerEvent) {
-  if (!start || start.id !== e.pointerId) return;
+  if (e.pointerType === "mouse" && !e.buttons && !start) return;
+  if (!start || start.id !== e.pointerId) { e.stopPropagation(); return; }
   const dx = e.clientX - start.x, dy = e.clientY - start.y;
-  if (Math.hypot(dx, dy) <= 6 && !dragging.value) return;
-  if (nativeMove) { start = undefined; nativeMove = false; return; }
-  if (e.pointerType !== "mouse" && !dragging.value && performance.now() - start.at < 340) {
-    start = undefined;
+  const prior = start.mode;
+  start.mode = gesture(prior, e.pointerType === "mouse", Math.hypot(dx, dy), e.timeStamp - start.at);
+  if (start.mode === "stroke") {
+    if (prior === "pending") fish.value?.beginStroke(start.x, start.y, start.at);
     return;
   }
+  // Native dragging has its own window listener and needs the bubbled event.
+  if (nativeMove) return;
   e.stopPropagation();
+  if (start.mode !== "drag") return;
   dragging.value = true;
   fish.value?.release();
   place(start.left + dx, start.top + dy);
@@ -85,10 +89,16 @@ function cancel() {
   dragging.value = false;
   nativeMove = false;
 }
-function lift(e: PointerEvent) {
+function endGesture(e: PointerEvent) {
+  if (start?.id !== e.pointerId) return;
   fish.value?.release();
+  cancel();
+}
+function lift(e: PointerEvent) {
   if (!start || start.id !== e.pointerId) return;
-  const tap = !dragging.value && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 7;
+  fish.value?.release();
+  const tap = isTap(start.mode, e.pointerType === "mouse",
+    Math.hypot(e.clientX - start.x, e.clientY - start.y), e.timeStamp - start.at);
   cancel();
   if (tap) {
     const taps: Expression[] = ["wink", "shy", "kiss", "smug", "puzzled", "joy"];
@@ -107,9 +117,6 @@ function feed() {
   if (wait) { say("我吃饱啦，" + wait + " 秒后再喂吧", "smug"); return; }
   if (bond.value.progress >= earned) say("咔嚓！小鱼粮真香～", "star");
   chime(760);
-  meal.value = true;
-  clearTimeout(mealTimer);
-  mealTimer = window.setTimeout(() => { meal.value = false; }, 1200);
 }
 function nap() {
   if (asleep.value) {
@@ -151,7 +158,6 @@ function pop() {
 }
 function pause() {
   paused.value = !paused.value;
-  if (!paused.value && !asleep.value) touch();
   cancel();
 }
 async function open(which: "faces" | "settings") {
@@ -176,7 +182,7 @@ function saveName() {
 function key(e: KeyboardEvent) {
   if (menu.value || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === "Escape") {
-    if (playing.value) play();
+    if (playing.value && !paused.value) play();
     else if (popup.value) leave();
   }
   if (e.code === "Space" && e.target === current.value.document.body) { e.preventDefault(); pause(); }
@@ -222,7 +228,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   observer?.disconnect();
-  clearTimeout(mealTimer);
   detach(current.value);
 });
 </script>
@@ -249,14 +254,15 @@ onBeforeUnmount(() => {
         <button v-if="native" aria-label="退出摸鱼" @click="quit"><Glyph icon="close"/></button>
       </div>
     </header>
-    <div ref="water" class="water" :style="{ '--size':profile.size, '--x':spot.x+'px', '--y':spot.y+'px' }">
+    <div ref="water" class="water" @pointermove.self="fish?.notice($event)" :style="{ '--size':profile.size, '--x':spot.x+'px', '--y':spot.y+'px' }">
       <div ref="swimmer" class="swimmer" :class="petMotion"
-        @pointerdown="press" @pointermove.capture="move" @pointercancel="cancel" @pointerup="lift" @lostpointercapture="cancel">
+        @pointerdown="press" @pointermove.capture="move" @pointercancel="endGesture" @pointerup="lift" @lostpointercapture="endGesture">
         <div class="drift">
-          <Fish ref="fish" :screen="popup" companion :name="profile.name" :face="face" :quiet="quiet" :frozen="paused"
-            @reaction="reaction = $event" @stroke="stroke" @touch="touch" @unavailable="maskError=true" />
+          <Fish ref="fish" :screen="popup" companion :name="profile.name" :face="face" :quiet="quiet" :frozen="paused" :eating="meal"
+            @reaction="reaction = $event" @stroke="stroke" @touch="touch" @unavailable="maskError=true">
+            <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
+          </Fish>
         </div>
-        <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
         <span v-if="gain" class="reward"><Glyph icon="heart"/>+{{ gain }}</span>
         <span v-if="face==='kiss'" class="kiss-heart"><Glyph icon="heart" /></span>
         <span v-if="asleep" class="snore" aria-hidden="true">z Z</span>
@@ -272,7 +278,7 @@ onBeforeUnmount(() => {
         <button :disabled="paused || playing" @click="nap"><Glyph :icon="asleep?'wake':'sleep'"/>{{ asleep ? "唤醒" : "小憩" }}</button>
         <button :disabled="paused" @click="open('faces')"><Glyph icon="faces"/>表情</button>
       </nav>
-      <p class="hint" v-if="!mini">{{ maskError ? "暂时无法识别鱼身，请使用上方按钮" : playing ? "点亮水里的五颗大泡泡" : "轻划鱼身来抚摸 · 按住拖动换位置" }}</p>
+      <p class="hint" v-if="!mini">{{ maskError ? "暂时无法识别鱼身，请使用上方按钮" : playing ? "点亮水里的五颗大泡泡" : "轻划鱼身来抚摸" }}<template v-if="!maskError && !playing"> · <span class="mouse-help">按住拖动换位置</span><span class="touch-help">长按半秒再拖动</span></template></p>
     </footer>
     <dialog ref="dialog" @close="menu=''" @click.self="close" aria-labelledby="panel-title">
       <section>

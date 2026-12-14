@@ -3,12 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createLayeredMotion, type Reaction } from "./layeredMotion";
 import original from "../../assets/fish/tuantuan-cropped.png";
 
+import { flexibleFin, finMargin } from "../../pet/finMotion";
 import { createPerformance, joints } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
 import { blinkAt, inside, type Face } from "../../pet/life";
 
 const props = withDefaults(defineProps<{
-  screen?: Window; companion?: boolean; face?: Face; quiet?: boolean; frozen?: boolean; name?: string;
+  screen?: Window; companion?: boolean; face?: Face; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
 }>(), { face: "normal", name: "团团" });
 const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; unavailable: [] }>();
 const sleeping = computed(() => props.face === "sleep");
@@ -40,8 +41,11 @@ const parts = [
 ] as const;
 type Part = typeof parts[number];
 const tiles = new Map<Part["name"], HTMLCanvasElement>();
+const fins = new Map<Part["name"], ReturnType<typeof flexibleFin>>();
 function position(part: Part) {
-  const [x,y,w,h] = part.box;
+  const [x,top,w,height] = part.box;
+  const y = top - finMargin[part.name];
+  const h = height + 2 * finMargin[part.name];
   return {
     left: x / 1311 * 100 + "%", top: y / 1128 * 100 + "%",
     width: w / 1311 * 100 + "%", height: h / 1128 * 100 + "%",
@@ -49,17 +53,19 @@ function position(part: Part) {
   };
 }
 
-// Rasterise each clip once. During motion only its own local transform changes.
+// Preserve the original anchors and leave transparent space for flexible tips.
 function assemble(img: HTMLImageElement) {
   for (const part of parts) {
     const [x, y] = part.box;
     const ctx = tiles.get(part.name)?.getContext("2d");
     if (!ctx) throw new Error("无法装配鱼鳍");
     ctx.save();
-    ctx.translate(-x, -y);
+    const margin = finMargin[part.name];
+    ctx.translate(-x, margin - y);
     ctx.clip(new Path2D(part.path));
     ctx.drawImage(img, 0, 0);
     ctx.restore();
+    if (margin) fins.set(part.name, flexibleFin(ctx, part.pivot[0] - x, part.name === "left" ? -1 : 1, margin));
   }
   if (!faceLayer.value) throw new Error("无法装配面部");
   faceLayer.value.init(img);
@@ -82,6 +88,7 @@ let performanceTrack = createPerformance();
 let calmTime = 0;
 let lastReward = -Infinity;
 let blinkStart = -Infinity;
+let animationTime = 0;
 let blinkTimer = 0;
 let lastGaze = -Infinity;
 let quietSample: { x: number; y: number; at: number } | undefined;
@@ -120,7 +127,7 @@ function planBlink() {
   host.clearTimeout(blinkTimer);
   if (!props.companion || !running.value || sleeping.value) return;
   blinkTimer = host.setTimeout(() => {
-    blinkStart = performance.now();
+    blinkStart = animationTime;
     schedule();
     planBlink();
   }, 2800 + Math.random() * 3700);
@@ -149,14 +156,15 @@ function tick(now: number) {
     lastReward = now;
     emit("stroke");
   }
-  paint(pose, dt, blinkAt(now - blinkStart));
+  animationTime += dt;
+  paint(pose, dt, blinkAt(animationTime - blinkStart));
   lastFrame = now;
   schedule();
 }
 
 function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number, still = false) {
   const face = visibleFace.value;
-  const { pose, phase, clock } = performanceTrack.step(face, dt, still);
+  const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating);
   const bones = joints(pose, phase, input);
   const reset = still || assembly.value;
   if (body.value) body.value.style.transform = reset ? "" :
@@ -164,6 +172,7 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
   for (const [name, tile] of tiles) {
     if (name === "torso") continue;
     const angle = bones[name];
+    fins.get(name)?.(angle, clock, reset);
     const stretch = name === "tail" ? angle * .005 : angle * .003;
     tile.style.transform = reset ? "" : `rotate(${angle}deg) scale(${1 + stretch},${1 - stretch * .55})`;
   }
@@ -186,21 +195,39 @@ function release() {
   if (mood.value !== "relaxed") schedule();
 }
 
-function hit(event: PointerEvent) {
+function hit(event: Pick<PointerEvent, "clientX" | "clientY">) {
   if (!artwork.value || !mask) return;
   const box = artwork.value.getBoundingClientRect();
   const u = (event.clientX - box.left) / box.width;
   const v = (event.clientY - box.top) / box.height;
   if (inside(mask, u, v)) return { u, v };
 }
-defineExpose({ hit, preview, release });
+function beginStroke(clientX: number, clientY: number, at: number) {
+  const point = hit({clientX, clientY});
+  if (!point) return;
+  const time = at + (host.performance.timeOrigin - performance.timeOrigin);
+  if (running.value) motion.move(26 + point.u * 228, 27 + point.v * 196, time);
+  else quietSample = { x:clientX, y:clientY, at:time };
+}
+function notice(event: PointerEvent) {
+  if (event.pointerType !== "mouse" || event.buttons || !artwork.value
+    || !running.value || sleeping.value || demo || props.face !== "normal") return;
+  const box = artwork.value.getBoundingClientRect();
+  const dx = (event.clientX - box.left) / box.width - .5;
+  const dy = (event.clientY - box.top) / box.height - .5;
+  const focus = Math.max(0, Math.min(1, 2 - Math.hypot(dx, dy)));
+  lastGaze = performance.now();
+  motion.glance(2 * dx * focus, 2 * dy * focus);
+}
+defineExpose({ hit, preview, release, beginStroke, notice });
 
 function move(event: PointerEvent) {
   if (!artwork.value || !mask || props.frozen || hidden.value || assembly.value || reference.value || !playing.value) return;
-  const touch = event.pointerType === "touch" && event.isPrimary;
+  if (!event.isPrimary) return;
+  const touch = (event.pointerType === "touch" || event.pointerType === "pen") && !!event.buttons;
   if (!touch && (event.buttons || event.pointerType !== "mouse")) return release();
   const point = hit(event);
-  if (!point) return leave();
+  if (!point) { leave(); notice(event); return; }
   const { u, v } = point;
   lastGaze = performance.now();
   emit("touch");
@@ -232,7 +259,7 @@ function stop() {
   host.cancelAnimationFrame(frame);
   frame = lastFrame = 0;
   host.clearTimeout(blinkTimer);
-  blinkStart = -Infinity;
+  if (props.quiet || reduced.value || assembly.value) blinkStart = -Infinity;
   demo = undefined;
   motion.release();
 }
@@ -300,14 +327,17 @@ onBeforeUnmount(() => {
 <template>
   <div class="idle-preview" :class="{ companion }">
     <div class="idle-stage" role="img" :aria-label="companion ? name : reference ? '团团原画' : '团团分层互动预览'"
-      @pointermove="move" @pointerleave="leave" @pointerdown="release" @pointerup="release" @pointercancel="release">
+      @pointermove="move" @pointerleave="event => event.isPrimary && leave()"
+      @pointerdown="event => event.isPrimary && release()" @pointerup="event => event.isPrimary && release()"
+      @pointercancel="event => event.isPrimary && release()">
       <div ref="artwork" class="artwork">
         <img ref="source" :src="original" :class="{ hidden: ready && !reference }" :draggable="false" alt="" @load="loadMask(source)" />
         <div ref="body" class="rig" :class="{ moving: running }" v-show="ready && !reference" aria-hidden="true">
           <canvas v-for="part in parts" :key="part.name"
             :ref="el => { if (el) tiles.set(part.name, el as HTMLCanvasElement); }"
-            :width="part.box[2]" :height="part.box[3]" :style="position(part)" />
+            :width="part.box[2]" :height="part.box[3] + 2 * finMargin[part.name]" :style="position(part)" />
           <FaceLayer ref="faceLayer" v-show="!assembly" />
+          <slot />
         </div>
       </div>
     </div>

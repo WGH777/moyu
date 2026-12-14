@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, type ComputedRef } from "vue";
 import { care, growth, idleAt, restore, storageKey, stories, type Face, type Expression } from "./life";
+import { createPlayClock } from "./interaction";
 import type { Reaction } from "../components/experiments/layeredMotion";
 
 export function useCompanion(current: ComputedRef<Window>) {
@@ -34,7 +35,10 @@ export function useCompanion(current: ComputedRef<Window>) {
     if (face.value !== "normal") return stories[face.value];
     return "";
   });
-  let lastInput = performance.now();
+  const clock = createPlayClock();
+  const meal = ref(false);
+  let mealEnd = 0;
+  let lastInput = clock.now();
   let ends = lastInput + 6500;
   let gainEnd = 0;
   let timer = 0;
@@ -58,10 +62,10 @@ export function useCompanion(current: ComputedRef<Window>) {
       oscillator.start();
       oscillator.stop(t + .22);
       lastNote = performance.now();
-    } catch { profile.sound = false; line.value = "当前设备无法播放音效"; ends = performance.now() + 2500; }
+    } catch { profile.sound = false; line.value = "当前设备无法播放音效"; ends = clock.now() + 2500; }
   }
   function touch() {
-    lastInput = performance.now();
+    lastInput = clock.now();
     auto.value = "normal";
     if (resting.value) resting.value = false;
   }
@@ -69,7 +73,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     touch();
     shown.value = pose;
     line.value = text;
-    ends = performance.now() + duration;
+    ends = clock.now() + duration;
   }
   function express(pose: Expression) {
     say(stories[pose], pose, 3600);
@@ -79,8 +83,12 @@ export function useCompanion(current: ComputedRef<Window>) {
     const previous = bond.value.level;
     const result = care(profile, kind, Date.now());
     if (result.earned) {
+      if (kind === "meal") {
+        meal.value = true;
+        mealEnd = clock.now() + 1200;
+      }
       gain.value = result.earned;
-      gainEnd = performance.now() + 1450;
+      gainEnd = clock.now() + 1450;
       if (bond.value.level !== previous) say("亲密度升级啦！ Lv." + bond.value.level, "star");
     }
     return result;
@@ -98,25 +106,33 @@ export function useCompanion(current: ComputedRef<Window>) {
   }
   function advance() {
     if (current.value.document.hidden || paused.value) return;
-    const now = performance.now();
+    const now = clock.now();
+    if (now >= mealEnd) meal.value = false;
     if (now >= ends) { shown.value = "normal"; line.value = ""; }
     if (now >= gainEnd) gain.value = 0;
     if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput);
     else auto.value = "normal";
   }
   function visibility() {
-    if (!current.value.document.hidden) {
-      lastInput = performance.now();
+    const stop = paused.value || current.value.document.hidden;
+    clock.freeze(stop);
+    if (stop) {
+      current.value.clearInterval(timer);
+      timer = 0;
+    } else {
       advance();
+      if (!timer) timer = current.value.setInterval(advance, 200);
     }
   }
+  watch(paused, visibility, { flush: "sync" });
   function preference() { reduced.value = pref.matches; }
   function attach(target: Window) {
-    timer = target.setInterval(advance, 200);
+    visibility();
     target.document.addEventListener("visibilitychange", visibility);
   }
   function detach(target: Window) {
     target.clearInterval(timer);
+    timer = 0;
     target.document?.removeEventListener("visibilitychange", visibility);
   }
   watch(current, (target, from) => { detach(from); attach(target); });
@@ -129,6 +145,6 @@ export function useCompanion(current: ComputedRef<Window>) {
     pref.removeEventListener("change", preference);
     void context?.close().catch(() => {});
   });
-  return { profile, stored, bond, face, resting, asleep, paused, gain, speech, reaction, reduced,
+  return { profile, stored, bond, face, resting, asleep, paused, gain, meal, speech, reaction, reduced,
     quiet, touch, say, express, reward, chime, stroke, toggleSound };
 }

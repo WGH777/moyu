@@ -39,8 +39,8 @@ button:active:enabled {transform:scale(.94)}
 .reward,.snore {position:absolute;right:7%;top:12%;font:bold 18px system-ui;pointer-events:none}
 .reward {display:flex;align-items:center;gap:3px;padding:4px 10px;border-radius:20px;color:#e3515f;animation:collect 1.4s ease-out both}
 .snore {font-size:32px;color:white;text-shadow:0 2px 6px #237195;animation:snore 2.7s infinite}
-.crumbs i {position:absolute;top:60%;left:25%;width:4.6%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 33% 26%,#fff8ad,#ffb63b 45%,#d66925);animation:bite .72s both}
-.crumbs i:nth-child(2){animation-delay:.17s}.crumbs i:nth-child(3){animation-delay:.34s}
+.crumbs i {position:absolute;top:60.7%;left:24.8%;width:4.6%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 33% 26%,#fff8ad,#ffb63b 45%,#d66925);animation:bite .49s ease-in both}
+.crumbs i:nth-child(2){animation-delay:.3s}.crumbs i:nth-child(3){animation-delay:.6s}
 .bubble {position:absolute;transform:translate(-50%,-50%);width:clamp(54px,8vw,102px);aspect-ratio:1;border-radius:100%;background:radial-gradient(circle at 32% 20%,#fff 2%,#ffffff95 7%,transparent 12%),radial-gradient(circle at 50% 46%,#89e4ff66 38%,#e1ffebcc 61%,#ffbbee 71%);box-shadow:0 0 0 2px #fffd,0 0 24px #e7ffffaa,inset 0 0 8px #fffb;animation:bob 2.5s infinite}
 .bubble:active:enabled {transform:translate(-50%,-50%) scale(.95)}
 footer {flex-direction:column;justify-content:center;gap:18px;padding:0 0 max(24px,4vh)}
@@ -72,7 +72,7 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
 @keyframes hello {from{opacity:0;translate:0 7px}}
 @keyframes collect {0%{opacity:0;translate:0 8px}25%,72%{opacity:1}100%{opacity:0;translate:0 -40px}}
 @keyframes snore {0%,100%{opacity:0}50%{opacity:1;translate:10px -24px}}
-@keyframes bite {0%{opacity:0;translate:-440% -470%}30%{opacity:1}100%{translate:0;scale:.3;opacity:0}}
+@keyframes bite {0%{opacity:0;translate:-440% -470%}30%,84%{opacity:1}100%{translate:0;scale:.3;opacity:0}}
 @keyframes bob {50%{translate:0 -7px}}
 @media(max-width:740px) {
   .top {padding:18px 15px 0}
@@ -125,3 +125,14 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
 .kiss-heart {position:absolute;left:23%;top:58%;pointer-events:none;animation:kiss 2.3s ease-out both}
 .kiss-heart svg {width:clamp(20px,3vw,40px);height:auto;filter:drop-shadow(0 2px 2px #ff6f8155)}
 @keyframes kiss {0%{opacity:0;transform:scale(.3)}30%,65%{opacity:1}100%{transform:translate(-225%,-220%) rotate(-18deg) scale(1.45);opacity:0}}
+
+.touch-help {display:none}
+.paused .words {animation:none!important;opacity:1}
+@media (pointer:coarse) {
+  .bay {height:100dvh}
+  .swimmer {-webkit-touch-callout:none}
+  .mouse-help {display:none}
+  .touch-help {display:inline}
+  .hint {font-size:13px}
+  input {font-size:16px}
+}

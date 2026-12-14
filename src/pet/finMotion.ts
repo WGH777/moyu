@@ -1,0 +1,82 @@
+// Sample earlier joint angles at increasing distances from the root. When
+// a stroke reverses, the base turns first and the tip finishes the last beat.
+interface Sample { time: number; angle: number }
+export function angleTrail(delay: number) {
+  const samples: Sample[] = [];
+  function push(time: number, angle: number) {
+    const last = samples[samples.length - 1];
+    if (last && (time < last.time || time - last.time > delay)) samples.length = 0;
+    if (last && last.time === time) last.angle = angle;
+    else samples.push({ time, angle });
+    while (samples.length > 2 && samples[1].time < time - delay) samples.shift();
+  }
+  function deflection(distance: number, reach: number, limit: number) {
+    const latest = samples[samples.length - 1];
+    if (!latest || distance <= 0) return 0;
+    const u = Math.min(1, distance / reach);
+    const t = latest.time - delay * u;
+    let i = samples.length - 1;
+    while (i > 0 && samples[i - 1].time >= t) i--;
+    const b = samples[i], a = samples[Math.max(0, i - 1)];
+    const f = a === b ? 0 : (t - a.time) / (b.time - a.time);
+    const past = a.angle + (b.angle - a.angle) * f;
+    const offset = reach * u * Math.sin((past - latest.angle) * Math.PI / 180);
+    return limit * Math.tanh(offset / limit);
+  }
+  return { push, deflection, clear: () => { samples.length = 0; } };
+}
+
+export const finMargin = { tail: 48, left: 24, right: 24, dorsal: 0, torso: 0 };
+
+export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: number, margin: number) {
+  const { width, height } = ctx.canvas;
+  const reach = side > 0 ? width - root : root;
+  const original = document.createElement("canvas");
+  original.width = width;
+  original.height = height;
+  const snapshot = original.getContext("2d");
+  if (!snapshot) throw new Error("无法缓存鱼鳍");
+  snapshot.drawImage(ctx.canvas, 0, 0);
+  const trail = angleTrail(reach > 280 ? 225 : 145);
+  const from = side > 0 ? root : 0;
+  const to = side > 0 ? width : root;
+  const step = Math.ceil(reach / 12);
+  const points = new Float32Array(Math.ceil(reach / step) + 1);
+  const drawn = new Float32Array(points.length);
+  let bent = false;
+
+  return (angle: number, time: number, still: boolean) => {
+    if (still) {
+      trail.clear();
+      if (bent) {
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(original, 0, 0);
+        drawn.fill(0);
+        bent = false;
+      }
+      return;
+    }
+    trail.push(time, angle);
+    // Render adjoining affine segments from the clean texture, never from
+    // the previous frame. Keep the original pixels behind the root intact.
+    let dirty = false;
+    for (let i = 0; i < points.length; i++) {
+      const x = Math.min(to, from + i * step);
+      points[i] = side * trail.deflection((x - root) * side, reach, margin - 2);
+      if (Math.abs(points[i] - drawn[i]) > .35) dirty = true;
+    }
+    // Subpixel changes accumulate against the last drawn shape. Rotation
+    // still runs every frame, including very slow breathing during sleep.
+    if (!dirty) return;
+    drawn.set(points);
+    ctx.clearRect(from, 0, reach, height);
+    for (let i = 0; i < points.length - 1; i++) {
+      const x = from + i * step;
+      const w = Math.min(step, to - x);
+      ctx.setTransform(1, (points[i+1] - points[i]) / w, 0, 1, x, points[i]);
+      ctx.drawImage(original, x, 0, w, height, 0, 0, w, height);
+    }
+    ctx.resetTransform();
+    bent = true;
+  };
+}

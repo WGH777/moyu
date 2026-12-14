@@ -24,6 +24,13 @@ export function createLayeredMotion() {
   let lookY = 0;
   let lids = 1;
 
+  // A nearby pointer attracts attention without becoming a contact sample.
+  function glance(x: number, y: number) {
+    leave();
+    gazeX = clamp(x);
+    gazeY = clamp(y);
+  }
+
   function move(x: number, y: number, at: number) {
     gazeX = clamp((x - 128) / 75);
     gazeY = clamp((y - 133) / 62);
@@ -85,5 +92,5 @@ export function createLayeredMotion() {
     return { mood, left, right, tail, lookX, lookY, lids, settled, energy, turn };
   }
 
-  return { move, leave, release, step };
+  return { move, leave, release, glance, step };
 }

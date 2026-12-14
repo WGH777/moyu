@@ -45,6 +45,7 @@ function curve(t: number, points: readonly number[]) {
 const paddle = [0, 0, 360, 1, 670, -.86, 1010, -.37, 1350, 0];
 const nuzzle = [0, 0, 140, 1, 340, .13, 500, 1, 700, 0];
 const yawn = [0, .12, 780, 1, 1380, .94, 2250, .05];
+const bites = [0, 0, 310, 0, 435, 1, 575, 0, 735, 1, 875, 0, 1035, 1, 1200, 0];
 const bounce = [0, 0, 120, -25, 340, 55, 620, -9, 840, 27, 1170, 0];
 const nod = [0, 0, 280, -2, 610, 4, 1000, 0];
 const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period);
@@ -117,14 +118,25 @@ function direct(p: Pose, face: Face, ms: number, from: Face) {
 export function createPerformance() {
   const pose = { ...neutral }, target = { ...neutral }, speed = { ...neutral };
   let current: Face = "normal", from: Face = current;
-  let elapsed = 0, phase = 0, clock = 0;
+  let elapsed = 0, phase = 0, clock = 0, eatingMs = 0;
   for (const key of keys) speed[key] = 0;
 
-  function integrate(face: Face, dt: number, still: boolean) {
+  function integrate(face: Face, dt: number, still: boolean, eating: boolean) {
     elapsed += dt;
     clock += dt;
     if (still) Object.assign(target, neutral, poses[face]);
     else direct(target, face, elapsed, from);
+    eatingMs = eating ? eatingMs + dt : 0;
+    if (eating && !still && face === "star") {
+      // Three crumbs arrive 300 ms apart. Anticipate each one and close
+      // the jaw just after it reaches the mouth, then return to the smile.
+      const chew = curve(eatingMs, bites);
+      target.gape += 28 - 104 * chew;
+      target.width -= 9 * chew;
+      target.roll -= 3 * chew;
+      target.lift -= 21 * chew;
+      target.far = target.near = 1 - .5 * chew;
+    }
     // Closed-form damped springs retain velocity across an interruption.
     // Lids lead, the jaw follows, then the centre of mass catches up.
     for (const k of keys) {
@@ -146,13 +158,13 @@ export function createPerformance() {
     phase += dt * (1 - .65 * pose.slow);
   }
 
-  function step(face: Face, delta: number, still = false) {
+  function step(face: Face, delta: number, still = false, eating = false) {
     if (face !== current) { from = current; current = face; elapsed = 0; }
     // Keep gesture duration on a slow display. Substeps only advance the rig,
     // never redraw skipped frames. Discard long stalls after suspension.
     const dt = still ? 0 : delta > 1500 ? 50 : Math.max(0, delta);
     const steps = Math.max(1, Math.ceil(dt / 17));
-    for (let i = 0; i < steps; i++) integrate(face, dt / steps, still);
+    for (let i = 0; i < steps; i++) integrate(face, dt / steps, still, eating);
     return { pose, phase, clock };
   }
   return { step };
