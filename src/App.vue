@@ -13,11 +13,13 @@ import { useFloatingWindow } from "./pet/useFloatingWindow";
 import "./pet/shore.css";
 
 const native = isTauri();
-const { onPointerDown } = useWindowDrag();
 const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
 const { profile, stored, bond, face, resting, asleep, paused, gain, meal, speech, reaction, reduced,
   quiet, touch, say, express, reward, chime, stroke, toggleSound } = useCompanion(current);
+const { onPointerDown, cancelWindowDrag } = useWindowDrag(tapFish, () => {
+  if (!paused.value) say("拖动未成功，请松开鼠标后再试一次");
+});
 const water = ref<HTMLElement>();
 const swimmer = ref<HTMLElement>();
 const fish = ref<InstanceType<typeof Fish>>();
@@ -41,7 +43,6 @@ let tapIndex = 0;
 let observer: ResizeObserver | undefined;
 let motionQuery: MediaQueryList;
 let hold = false;
-let nativeMove = false;
 
 function place(x = 0, y = 0) {
   if (!water.value || !swimmer.value) return;
@@ -56,12 +57,13 @@ function recenter() { place(); }
 function press(e: PointerEvent) {
   if (start || paused.value || !e.isPrimary || e.button !== 0 || !fish.value?.hit(e)) return;
   touch();
-  start = { mode:"pending", id:e.pointerId, x:e.clientX, y:e.clientY, left:spot.value.x, top:spot.value.y, at:e.timeStamp };
   if (native && e.pointerType === "mouse") {
-    nativeMove = true;
+    // Native mouse gestures have one owner, even when the OS consumes pointerup.
     onPointerDown(e);
     return;
   }
+  cancelWindowDrag();
+  start = { mode:"pending", id:e.pointerId, x:e.clientX, y:e.clientY, left:spot.value.x, top:spot.value.y, at:e.timeStamp };
   // Keep touch events on the artwork so its stroke handler still receives them.
   try { (e.target as Element).setPointerCapture(e.pointerId); }
   catch { cancel(); }
@@ -76,8 +78,6 @@ function move(e: PointerEvent) {
     if (prior === "pending") fish.value?.beginStroke(start.x, start.y, start.at);
     return;
   }
-  // Native dragging has its own window listener and needs the bubbled event.
-  if (nativeMove) return;
   e.stopPropagation();
   if (start.mode !== "drag") return;
   dragging.value = true;
@@ -87,7 +87,7 @@ function move(e: PointerEvent) {
 function cancel() {
   start = undefined;
   dragging.value = false;
-  nativeMove = false;
+  cancelWindowDrag();
 }
 function endGesture(e: PointerEvent) {
   if (start?.id !== e.pointerId) return;
@@ -100,11 +100,13 @@ function lift(e: PointerEvent) {
   const tap = isTap(start.mode, e.pointerType === "mouse",
     Math.hypot(e.clientX - start.x, e.clientY - start.y), e.timeStamp - start.at);
   cancel();
-  if (tap) {
-    const taps: Expression[] = ["wink", "shy", "kiss", "smug", "puzzled", "joy"];
-    express(taps[tapIndex++ % taps.length]);
-    reward("pet");
-  }
+  if (tap) tapFish();
+}
+function tapFish() {
+  if (paused.value || menu.value) return;
+  const taps: Expression[] = ["wink", "shy", "kiss", "smug", "puzzled", "joy"];
+  express(taps[tapIndex++ % taps.length]);
+  reward("pet");
 }
 function cuddle() {
   say("再摸一会儿嘛～", "snug", 1750);
