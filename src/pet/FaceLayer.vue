@@ -1,84 +1,204 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import type { Face } from "./life";
+import { ref } from "vue";
+import type { Pose, Stroke } from "./choreography";
 
-const props = defineProps<{ face: Face; id: string }>();
-const url = (key: string) => "url(#" + props.id + "-" + key + ")";
+const surface = ref<HTMLCanvasElement>();
+type Context = CanvasRenderingContext2D;
+const rad = Math.PI / 180;
+const ink = "#702211";
 const eyes = [
-  { key: "far", x: 232, y: 577, scale: .83, sign: -1 },
-  { key: "near", x: 582, y: 673, scale: 1, sign: 1 },
+  { x:232, y:577, scale:.83, side:-1, rx:111, ry:130, top:"#fff0dd", bottom:"#ffcfb9",
+    cut:new Path2D("M146 631 C138 561 189 484 242 476 C326 462 322 654 246 665 Q174 680 146 631 Z") },
+  { x:582, y:673, scale:1, side:1, rx:158, ry:139, top:"#ffe3ce", bottom:"#ffab99",
+    cut:new Path2D("M470 701 C473 601 558 532 628 576 Q697 613 705 728 Q648 806 529 761 Q478 742 470 701 Z") },
 ];
-const shut = computed(() => ["snug", "joy", "yawn", "sleep"].includes(props.face));
-const mouths = {
-  grin: "M305 652 Q362 697 422 679 C404 830 267 787 305 652Z",
-  smile: "M312 687 Q343 741 394 705",
-  frown: "M308 717 Q353 664 386 738",
-  open: "M316 706 C329 635 404 663 385 724 C370 782 303 764 316 706Z",
-  kiss: "M341 684 Q385 686 354 711 Q371 739 329 725",
-  scared: "M295 714 Q306 641 362 682 Q425 682 408 753 Q357 714 295 714Z",
-  yawn: "M298 699 C321 581 460 620 406 757 C369 852 269 804 298 699Z",
-};
-const mouth = computed(() => {
-  switch (props.face) {
-    case "normal": case "wink": case "star": return null;
-    case "tears": case "grumpy": return "frown";
-    case "puzzled": case "wow": return "open";
-    case "startled": return "scared";
-    case "dizzy": case "joy": return "grin";
-    case "kiss": return "kiss";
-    case "yawn": return "yawn";
-    default: return "smile";
+const gleam = new Path2D("M-15 -96 Q0 -32 65 -17 Q5 1 -14 70 Q-28 0 -86 -15 Q-28 -29 -15 -96");
+const spiral = new Path2D("M0 0 q7 -24 23 -7 c24 33 -42 59 -58 10 c-17 -66 86 -75 90 -8 c5 96 -135 92 -128 -4 C-70 -122 82 -115 84 3");
+const drop = new Path2D("M37 76 q35 -24 57 -14 q-12 19 3 51 c12 50 -49 47 -37 7 Q70 91 37 76");
+let layers: ReturnType<typeof prepare> | undefined;
+
+function spot(c: Context, x: number, y: number, w: number, h: number, color: string, edge: number) {
+  c.save();
+  c.translate(x, y);
+  c.scale(w, h);
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+  g.addColorStop(edge, color);
+  g.addColorStop(1, color.slice(0, 7) + "00");
+  c.fillStyle = g;
+  c.fillRect(-1, -1, 2, 2);
+  c.restore();
+}
+
+function tile(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("无法创建面部图层");
+  return ctx;
+}
+
+function prepare(image: HTMLImageElement) {
+  // Cache the feathered skin and the two untouched irises just once.
+  const skin = tile(720, 600);
+  skin.translate(-72, -320);
+  const pupils = eyes.map(({ x, y, cut, rx, ry, top, bottom }) => {
+    const patch = tile(340, 320);
+    patch.translate(170, 160);
+    const shade = patch.createLinearGradient(0, -110, 0, 110);
+    shade.addColorStop(0, top);
+    shade.addColorStop(.64, top);
+    shade.addColorStop(1, bottom);
+    patch.fillStyle = shade;
+    patch.fillRect(-170, -160, 340, 320);
+    patch.globalCompositeOperation = "destination-in";
+    patch.rotate(17 * rad);
+    spot(patch, 0, 0, rx, ry, "#ffffff", .77);
+    skin.drawImage(patch.canvas, x - 170, y - 160);
+    const iris = tile(300, 280);
+    iris.translate(150 - x, 140 - y);
+    iris.clip(cut);
+    iris.drawImage(image, 0, 0);
+    return iris.canvas;
+  });
+  spot(skin, 355, 711, 88, 92, "#fff0e1", .68);
+  return { skin:skin.canvas, pupils };
+}
+
+function eye(c: Context, i: number, p: Pose, gazeX: number, gazeY: number, lid: number, clock: number) {
+  if (!layers) return;
+  const { x, y, scale, side } = eyes[i];
+  const open = Math.min(1.11, (i ? p.near : p.far) * lid);
+  const shut = Math.max(0, 1 - open);
+  const arc = 70 * p.arch * shut;
+  c.save();
+  c.translate(x, y);
+  c.rotate(15 * rad);
+  c.scale(scale, scale);
+  // Sweep a curved eyelid over the original painted iris. The eye stays round.
+  c.save();
+  c.beginPath();
+  const top = -65 * open;
+  const curve = arc - 185 * open;
+  c.moveTo(-124, top);
+  c.quadraticCurveTo(0, curve, 124, top);
+  c.lineTo(124, 70 * open);
+  c.quadraticCurveTo(0, arc + 172 * open, -124, 70 * open);
+  c.clip();
+  c.save();
+  c.scale(1 / scale, 1 / scale);
+  c.rotate(-15 * rad);
+  if (open > 1) c.scale(1, open);
+  c.drawImage(layers.pupils[i], -150 + gazeX, -140 + gazeY);
+  c.restore();
+  if (p.star > .001) {
+    c.save();
+    c.globalAlpha = p.star;
+    const size = .88 + .14 * Math.sin(clock / 140 + i);
+    c.scale(size, size);
+    c.rotate(.13 * Math.sin(clock / 240));
+    c.fillStyle = "#fff8a9"; c.fill(gleam);
+    c.strokeStyle = "#ffbd26"; c.lineWidth = 7; c.stroke(gleam);
+    c.restore();
   }
-});
+  if (p.spiral > .001) {
+    c.save();
+    c.globalAlpha = p.spiral;
+    c.rotate(clock / 270);
+    c.fillStyle = "#fffbdf";
+    c.beginPath(); c.arc(0, 0, 100, 0, 2 * Math.PI); c.fill();
+    c.strokeStyle = "#87391d"; c.lineWidth = 16; c.stroke(spiral);
+    c.restore();
+  }
+  c.restore();
+  c.scale(side, 1);
+  if (shut > .001) {
+    c.save();
+    c.globalAlpha = Math.min(1, shut * 1.65);
+    // Draw the middle 73% of the same quadratic used for the aperture.
+    const edge = top + .235 * (curve - top);
+    const centre = curve - .235 * (curve - top);
+    c.translate(0, edge);
+    c.strokeStyle = ink;
+    c.lineWidth = 10 + 9 * shut;
+    c.beginPath(); c.moveTo(-90, 0); c.quadraticCurveTo(0, centre - edge, 90, 0); c.stroke();
+    c.lineWidth = 9;
+    c.beginPath(); c.moveTo(85, 0); c.lineTo(105, -10); c.stroke();
+    c.restore();
+  }
+  if (Math.abs(p.brow) > .001) {
+    c.save();
+    c.globalAlpha = Math.abs(p.brow);
+    c.strokeStyle = "#883418"; c.lineWidth = 14;
+    c.beginPath(); c.moveTo(-76, -116 - 27 * p.brow);
+    c.quadraticCurveTo(-26, -101, 68, -127 + 24 * p.brow); c.stroke();
+    c.restore();
+  }
+  if (p.tears > .001) {
+    const t = (clock / 1450 + i * .46) % 1;
+    c.globalAlpha = p.tears * Math.sin(Math.PI * t);
+    c.translate(0, 65 * t * t);
+    c.fillStyle = "#bcecff"; c.fill(drop);
+    c.lineWidth = 6; c.strokeStyle = "white"; c.stroke(drop);
+  }
+  c.restore();
+}
+
+function mouth(c: Context, p: Pose) {
+  const { width:w, bend:b, pout:k } = p;
+  const h = p.gape * .5;
+  c.save();
+  c.translate(355 - 14 * k, 711);
+  c.rotate(15 * rad);
+  // The smile, frown, open jaw and pursed lips share one continuous contour.
+  const y = -h * .76 - b * .46;
+  c.beginPath(); c.moveTo(-w, y - 22 * k);
+  c.quadraticCurveTo(16 * k, y + 2 * b - 18 * k, w - 7 * k, y);
+  const bottom = y + (8 * h + 4 * b) / 3 + 21 * k;
+  const taper = w * Math.max(0, 1 - h / 26) * (1 - k) * 2 / 3;
+  c.bezierCurveTo(w - taper + 6 * k, bottom, -w + taper, bottom, -w, y + 22 * k);
+  const g = c.createLinearGradient(0, y, 0, y + Math.max(1, 1.55 * h + b));
+  g.addColorStop(0, "#861907"); g.addColorStop(.45, "#cd3834"); g.addColorStop(1, "#ff9e87");
+  c.fillStyle = g; c.fill();
+  c.strokeStyle = "#b93923"; c.lineWidth = 8 - Math.min(4, h * .12); c.stroke();
+  c.restore();
+}
+
+let neutralDrawn = false;
+function init(image: HTMLImageElement) {
+  layers = prepare(image);
+  neutralDrawn = false;
+}
+
+function draw(p: Pose, input: Stroke, blink: number, clock: number, neutral: boolean) {
+  if (!layers || (neutral && neutralDrawn)) return;
+  const c = surface.value?.getContext("2d");
+  if (!c) return;
+  neutralDrawn = neutral;
+  c.clearRect(0, 0, 720, 600);
+
+  c.drawImage(layers.skin, 0, 0);
+  c.save();
+  c.translate(-72, -320);
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  for (let i = 0; i < 2; i++) {
+    eye(c, i, p, input.lookX * 3.5 + p.glance, input.lookY * 3.5, blink * input.lids, clock);
+  }
+  mouth(c, p);
+  if (p.blush > .001) {
+    c.globalAlpha = p.blush;
+    spot(c, 187, 695, 79, 62, "#ff39578a", 0);
+    spot(c, 605, 819, 127, 71, "#ff39578a", 0);
+  }
+  c.restore();
+}
+defineExpose({ init, draw });
 </script>
+
 <template>
-  <defs>
-    <radialGradient :id="id+'-soft'"><stop stop-color="white" offset=".77"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
-    <mask :id="id+'-blend'" maskUnits="userSpaceOnUse" x="0" y="0" width="760" height="850">
-      <ellipse cx="231" cy="574" rx="111" ry="130" transform="rotate(17 231 574)" :fill="url('soft')"/>
-      <ellipse cx="585" cy="672" rx="158" ry="139" transform="rotate(17 585 672)" :fill="url('soft')"/>
-    </mask>
-    <radialGradient :id="id+'-lip'"><stop stop-color="#fff2e6" offset=".68"/><stop stop-color="#ffeadc" stop-opacity="0" offset="1"/></radialGradient>
-    <radialGradient :id="id+'-blush'"><stop stop-color="#f73850" stop-opacity=".62"/><stop offset="1" stop-color="#ff5953" stop-opacity="0"/></radialGradient>
-    <linearGradient :id="id+'-mouth'" x2="0" y2="1"><stop stop-color="#881b0d"/><stop offset=".48" stop-color="#de433d"/><stop offset="1" stop-color="#ffac94"/></linearGradient>
-  </defs>
-  <g v-for="eye in eyes" :key="eye.key">
-    <rect :x="eye.sign < 0 ? 110 : 420" y="412" :width="eye.sign < 0 ? 245 : 330" height="410"
-      :fill="url(eye.key+'-skin')" :mask="url('blend')" />
-    <g v-if="!shut && !(face === 'wink' && eye.sign === 1) && face !== 'dizzy'" :class="['eye', eye.key, face]">
-      <use :href="'#'+id+'-art'" :clip-path="url(eye.key)" />
-    </g>
-    <g :transform="'translate('+eye.x+' '+eye.y+') rotate(15) scale('+eye.scale+')'" stroke-linecap="round">
-      <g class="lash" :class="{ closed: shut || (face==='wink' && eye.sign===1) }">
-        <path :d="face==='joy' || face==='wink' || face==='yawn' ? 'M-91 21 Q-8 -63 91 18 Q-8 -27 -91 21' : 'M-92 0 Q0 84 94 0 Q0 43 -92 0'" stroke="#6e2917" stroke-width="13" fill="#61200e"/>
-        <path :transform="'scale('+eye.sign+' 1)'" d="M74 9 l28 -4 M81 3 l14 -12" fill="none" stroke="#6e2917" stroke-width="10"/>
-      </g>
-      <path v-if="face==='star'" class="gleam" d="M-15 -96 Q0 -32 65 -17 Q5 1 -14 70 Q-28 0 -86 -15 Q-28 -29 -15 -96" fill="#fff8a9" stroke="#ffbd26" stroke-width="7"/>
-      <g v-if="face==='dizzy'"><ellipse rx="88" ry="92" fill="#fffbdf"/><path d="M0 0 q7 -24 23 -7 c24 33 -42 59 -58 10 c-17 -66 86 -75 90 -8 c5 96 -135 92 -128 -4 C-70 -122 82 -115 84 3" stroke="#87391d" stroke-width="16" fill="none"/></g>
-      <g :transform="'scale('+eye.sign+' 1)'">
-        <path v-if="face==='grumpy'" d="M-80 -92 Q-20 -96 80 -148" fill="none" stroke="#6d220a" stroke-width="16"/>
-        <path v-else-if="['tears','puzzled','startled'].includes(face)" d="M-82 -142 Q-47 -106 35 -113" fill="none" stroke="#a0471b" stroke-width="13"/>
-        <path v-if="face==='tears'" d="M37 76 q35 -24 57 -14 q-12 19 3 51 c12 50 -49 47 -37 7 Q70 91 37 76" fill="#bcecff" stroke="white" stroke-width="6" opacity=".89"/>
-      </g>
-    </g>
-  </g>
-  <g v-if="mouth">
-    <ellipse cx="355" cy="711" rx="79" ry="90" :fill="url('lip')"/>
-    <path :d="mouths[mouth]" :fill="['smile','frown','kiss'].includes(mouth)?'none':url('mouth')" stroke="#b23926" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-  </g>
-  <g v-if="['shy','kiss','snug','joy'].includes(face)" :fill="url('blush')">
-    <ellipse cx="187" cy="695" rx="79" ry="62"/><ellipse cx="605" cy="819" rx="127" ry="71"/>
-  </g>
+  <canvas ref="surface" width="720" height="600" aria-hidden="true" />
 </template>
 <style scoped>
-.eye { transform: translate(var(--look-x, 0px), var(--look-y, 0px)) scaleY(calc(var(--lid,1) * var(--blink,1) * var(--openness,1))); }
-.eye.far { transform-origin: 231px 574px; }
-.eye.near { transform-origin: 580px 673px; }
-.drowsy { --openness:.46; }
-.smug { --openness:.62; }
-.shy { --openness:.72; }
-.wow,.startled { --openness:1.1; }
-.lash { opacity: var(--lash,0); }
-.lash.closed { opacity: 1; }
-.gleam { opacity: calc(1 - var(--lash,0)); }
+canvas { position:absolute; left:calc(72 / 1311 * 100%); top:calc(320 / 1128 * 100%); width:calc(720 / 1311 * 100%); height:calc(600 / 1128 * 100%); }
 </style>

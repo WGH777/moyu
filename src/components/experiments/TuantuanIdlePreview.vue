@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createLayeredMotion, type Reaction } from "./layeredMotion";
 import original from "../../assets/fish/tuantuan-cropped.png";
 
+import { createPerformance, joints } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
-import { blinkAt, frameMs, inside, type Face } from "../../pet/life";
+import { blinkAt, inside, type Face } from "../../pet/life";
 
 const props = withDefaults(defineProps<{
   screen?: Window; companion?: boolean; face?: Face; quiet?: boolean; frozen?: boolean; name?: string;
@@ -14,28 +15,58 @@ const sleeping = computed(() => props.face === "sleep");
 const visibleFace = computed(() => {
   if (props.face !== "normal") return props.face;
   if (mood.value === "surprised") return "startled";
+  if (mood.value === "content") return "snug";
   return "normal";
 });
 
 // All clip paths, anchors and the comparison image share the original artwork's
 // coordinate system. Only the fin roots overlap, so they stay covered when turning.
-const id = useId();
-const clip = (name: string) => `url(#${id}-${name})`;
+const body = ref<HTMLElement>();
+const faceLayer = ref<InstanceType<typeof FaceLayer>>();
+const ready = ref(false);
 const artwork = ref<HTMLElement>();
 const reference = ref(false);
-const fins = [
-  { name: "tail", pivot: "962px 720px", cycle: "4.6s", swing: "2.4deg",
+const parts = [
+  { name: "tail", pivot: [962,720], box: [830,230,481,898],
     path: "M1014 407 L1078 240 H1311 V1128 H918 L886 977 L872 928 L836 891 L909 545 Z" },
-  { name: "dorsal", pivot: "824px 407px", cycle: "5.2s", swing: "1.4deg",
+  { name: "dorsal", pivot: [824,407], box: [490,0,570,610],
     path: "M546 0 H1052 L1043 422 Q1037 584 920 603 L497 319 Z" },
-  { name: "left", pivot: "204px 850px", cycle: "2.6s", swing: "4deg",
+  { name: "left", pivot: [204,850], box: [0,690,242,327],
     path: "M0 694 L135 703 Q166 786 235 828 L224 935 L177 984 L154 1011 H0 Z" },
-  { name: "right", pivot: "645px 935px", cycle: "3.2s", swing: "-4deg",
+  { name: "right", pivot: [645,935], box: [590,828,320,300],
     path: "M606 913 C735 861 839 840 899 949 L897 1128 H641 L622 1056 Q596 986 606 913 Z" },
-];
-const torso = "M0 0 H558 L581 275 C752 286 892 421 947 564 C1027 649 963 719 932 824 Q917 888 876 930 Q814 839 658 909 L618 921 Q614 1005 642 1057 L633 1128 H174 L175 973 Q229 931 222 849 Q118 796 97 710 H0 Z";
+  { name: "torso", pivot: [540,625], box: [0,0,1020,1128],
+    path: "M0 0 H558 L581 275 C752 286 892 421 947 564 C1027 649 963 719 932 824 Q917 888 876 930 Q814 839 658 909 L618 921 Q614 1005 642 1057 L633 1128 H174 L175 973 Q229 931 222 849 Q118 796 97 710 H0 Z" },
+] as const;
+type Part = typeof parts[number];
+const tiles = new Map<Part["name"], HTMLCanvasElement>();
+function position(part: Part) {
+  const [x,y,w,h] = part.box;
+  return {
+    left: x / 1311 * 100 + "%", top: y / 1128 * 100 + "%",
+    width: w / 1311 * 100 + "%", height: h / 1128 * 100 + "%",
+    transformOrigin: (part.pivot[0] - x) / w * 100 + "% " + (part.pivot[1] - y) / h * 100 + "%",
+  };
+}
 
-const stage = ref<HTMLElement>();
+// Rasterise each clip once. During motion only its own local transform changes.
+function assemble(img: HTMLImageElement) {
+  for (const part of parts) {
+    const [x, y] = part.box;
+    const ctx = tiles.get(part.name)?.getContext("2d");
+    if (!ctx) throw new Error("无法装配鱼鳍");
+    ctx.save();
+    ctx.translate(-x, -y);
+    ctx.clip(new Path2D(part.path));
+    ctx.drawImage(img, 0, 0);
+    ctx.restore();
+  }
+  if (!faceLayer.value) throw new Error("无法装配面部");
+  faceLayer.value.init(img);
+  ready.value = true;
+  syncPlayback();
+}
+
 const playing = ref(true);
 const assembly = ref(false);
 const reduced = ref(false);
@@ -47,7 +78,8 @@ const labels = { relaxed: "放松", curious: "好奇", content: "享受抚摸", 
 let motion = createLayeredMotion();
 let frame = 0;
 let lastFrame = 0;
-let nextFrame = 0;
+let performanceTrack = createPerformance();
+let calmTime = 0;
 let lastReward = -Infinity;
 let blinkStart = -Infinity;
 let blinkTimer = 0;
@@ -59,9 +91,8 @@ let mask: ImageData | undefined;
 const maskWidth = 328;
 const maskHeight = 282;
 
-function loadMask(event: Event) {
-  const img = event.target;
-  if (!(img instanceof HTMLImageElement)) return;
+function loadMask(img: HTMLImageElement | undefined) {
+  if (!img || ready.value) return;
   const canvas = document.createElement("canvas");
   canvas.width = maskWidth;
   canvas.height = maskHeight;
@@ -70,16 +101,19 @@ function loadMask(event: Event) {
     if (!ctx) return emit("unavailable");
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     mask = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    assemble(img);
   } catch (error) {
     emit("unavailable");
-    console.error("无法读取鱼身透明度", error);
+    console.error("无法载入团团图层", error);
   } finally {
     canvas.width = canvas.height = 0;
   }
 }
 
 function schedule() {
-  if (!frame && running.value) frame = host.requestAnimationFrame(() => tick(performance.now()));
+  if (!frame && ready.value && running.value) {
+    frame = host.requestAnimationFrame(t => tick(t + host.performance.timeOrigin - performance.timeOrigin));
+  }
 }
 
 function planBlink() {
@@ -94,10 +128,8 @@ function planBlink() {
 
 function tick(now: number) {
   frame = 0;
-  const el = stage.value;
-  if (!running.value || !el) return;
-  if (lastFrame && now < nextFrame - 1) return schedule();
-  nextFrame = !lastFrame || now - nextFrame > frameMs ? now + frameMs : nextFrame + frameMs;
+  if (!running.value) return;
+  const dt = lastFrame ? Math.max(0, now - lastFrame) : 0;
   if (now - lastGaze > 1800 && !demo) motion.leave();
   if (demo) {
     const elapsed = Math.max(0, now - demo.start);
@@ -111,29 +143,33 @@ function tick(now: number) {
       motion.release();
     }
   }
-  const pose = motion.step(now, lastFrame ? now - lastFrame : 16);
+  const pose = motion.step(now, dt);
   mood.value = pose.mood;
   if (!demo && pose.mood === "content" && now - lastReward > 5100) {
     lastReward = now;
     emit("stroke");
   }
-  const blink = blinkAt(now - blinkStart);
-  const set = (key: string, value: number, unit = "deg") =>
-    el.style.setProperty("--" + key, value.toFixed(3) + unit);
-  set("left", pose.left * 0.72);
-  set("right", pose.right * 0.65);
-  set("tail", pose.tail * 0.55);
-  set("dorsal", -pose.tail * 0.2);
-  set("look-x", pose.lookX * 3.5, "px");
-  set("look-y", pose.lookY * 3.5, "px");
-  set("lid", pose.lids, "");
-  set("blink", blink, "");
-  set("lash", blink < .19 ? 1 : 0, "");
-  set("lean", pose.turn * 4);
-  set("lift", pose.energy * -18, "px");
+  paint(pose, dt, blinkAt(now - blinkStart));
   lastFrame = now;
-  if (!pose.settled || demo || now - blinkStart < 245) schedule();
-  else lastFrame = 0;
+  schedule();
+}
+
+function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number, still = false) {
+  const face = visibleFace.value;
+  const { pose, phase, clock } = performanceTrack.step(face, dt, still);
+  const bones = joints(pose, phase, input);
+  const reset = still || assembly.value;
+  if (body.value) body.value.style.transform = reset ? "" :
+    `translateY(${-100 * bones.lift / 1128}%) rotate(${bones.roll}deg) scale(${1 - bones.stretch * .5},${1 + bones.stretch})`;
+  for (const [name, tile] of tiles) {
+    if (name === "torso") continue;
+    const angle = bones[name];
+    const stretch = name === "tail" ? angle * .005 : angle * .003;
+    tile.style.transform = reset ? "" : `rotate(${angle}deg) scale(${1 + stretch},${1 - stretch * .55})`;
+  }
+  calmTime = face === "normal" && input.settled && input.mood === "relaxed" && blink === 1
+    ? calmTime + Math.min(dt, 50) : 0;
+  faceLayer.value?.draw(pose, input, blink, clock, calmTime > 1250);
 }
 
 function leave() {
@@ -194,7 +230,7 @@ function preview(fast: boolean) {
 
 function stop() {
   host.cancelAnimationFrame(frame);
-  frame = lastFrame = nextFrame = 0;
+  frame = lastFrame = 0;
   host.clearTimeout(blinkTimer);
   blinkStart = -Infinity;
   demo = undefined;
@@ -222,27 +258,34 @@ watch(() => props.screen, target => {
 function syncPreference() { reduced.value = media?.matches ?? false; }
 
 watch(mood, value => emit("reaction", value));
-watch([running, sleeping], () => {
-  if (!running.value) return stop();
+function syncPlayback() {
+  if (running.value) {
+    planBlink();
+    schedule();
+    return;
+  }
+  stop();
+  if (props.quiet || reduced.value || assembly.value) {
+    motion = createLayeredMotion();
+    mood.value = "relaxed";
+    performanceTrack = createPerformance();
+    calmTime = 0;
+    paint(motion.step(performance.now(), 0), 0, 1, true);
+  }
+}
+watch([running, sleeping, assembly, reduced, () => props.quiet], () => {
   if (sleeping.value) release();
-  planBlink();
-  schedule();
+  syncPlayback();
 });
-watch([() => props.quiet, () => props.frozen], () => {
-  motion = createLayeredMotion();
-  stage.value?.removeAttribute("style");
-  mood.value = "relaxed";
-});
-watch([reduced, assembly, reference, hidden], () => {
-  motion = createLayeredMotion();
-  mood.value = "relaxed";
-  stage.value?.removeAttribute("style");
+watch(visibleFace, () => {
+  if (props.quiet || reduced.value) syncPlayback();
 });
 
+const source = ref<HTMLImageElement>();
 onMounted(() => {
   media = window.matchMedia("(prefers-reduced-motion: reduce)");
   syncPreference();
-  planBlink();
+  if (source.value?.naturalWidth) loadMask(source.value);
   media.addEventListener("change", syncPreference);
   listen();
 });
@@ -255,42 +298,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="idle-preview" :class="[{ assembly, reference, companion, sleeping, still: quiet || reduced }, face]" :style="{ '--idle-play-state': running ? 'running' : 'paused' }">
-    <div ref="stage" class="idle-stage" role="img" :aria-label="companion ? name : reference ? '团团原画' : '团团分层互动预览'"
+  <div class="idle-preview" :class="{ companion }">
+    <div class="idle-stage" role="img" :aria-label="companion ? name : reference ? '团团原画' : '团团分层互动预览'"
       @pointermove="move" @pointerleave="leave" @pointerdown="release" @pointerup="release" @pointercancel="release">
       <div ref="artwork" class="artwork">
-        <img :src="original" :class="{ hidden: !reference }" :draggable="false" alt="" @load="loadMask" />
-        <svg v-show="!reference" viewBox="0 0 1311 1128" aria-hidden="true">
-          <defs>
-            <image :id="id + '-art'" :href="original" width="1311" height="1128" />
-            <clipPath :id="id + '-torso'"><path :d="torso" /></clipPath>
-            <clipPath v-for="fin in fins" :id="id + '-' + fin.name" :key="fin.name">
-              <path :d="fin.path" />
-            </clipPath>
-            <clipPath :id="id + '-far'">
-              <path d="M146 631 C138 561 189 484 242 476 C326 462 322 654 246 665 Q174 680 146 631 Z" />
-            </clipPath>
-            <clipPath :id="id + '-near'">
-              <path d="M470 701 C473 601 558 532 628 576 Q697 613 705 728 Q648 806 529 761 Q478 742 470 701 Z" />
-            </clipPath>
-            <linearGradient :id="id + '-far-skin'" gradientUnits="userSpaceOnUse" x1="0" y1="475" x2="0" y2="669">
-              <stop stop-color="#fff0dd" /><stop offset=".7" stop-color="#ffebdb" /><stop offset="1" stop-color="#ffcfb9" />
-            </linearGradient>
-            <linearGradient :id="id + '-near-skin'" gradientUnits="userSpaceOnUse" x1="0" y1="559" x2="0" y2="778">
-              <stop stop-color="#ffe3ce" /><stop offset=".6" stop-color="#ffdecb" /><stop offset="1" stop-color="#ffab99" />
-            </linearGradient>
-          </defs>
-          <g class="lean"><g class="breathing">
-            <g v-for="fin in fins" :key="fin.name" :class="['part', fin.name]"
-              :style="{ '--pivot': fin.pivot, '--cycle': fin.cycle, '--swing': fin.swing }">
-              <g class="sway">
-                <use :href="'#' + id + '-art'" :clip-path="clip(fin.name)" />
-              </g>
-            </g>
-            <use :href="'#' + id + '-art'" :clip-path="clip('torso')" />
-            <FaceLayer v-if="!assembly" :id="id" :face="visibleFace" />
-          </g></g>
-        </svg>
+        <img ref="source" :src="original" :class="{ hidden: ready && !reference }" :draggable="false" alt="" @load="loadMask(source)" />
+        <div ref="body" class="rig" :class="{ moving: running }" v-show="ready && !reference" aria-hidden="true">
+          <canvas v-for="part in parts" :key="part.name"
+            :ref="el => { if (el) tiles.set(part.name, el as HTMLCanvasElement); }"
+            :width="part.box[2]" :height="part.box[3]" :style="position(part)" />
+          <FaceLayer ref="faceLayer" v-show="!assembly" />
+        </div>
       </div>
     </div>
     <div v-if="!companion" class="controls" data-no-window-drag>
@@ -323,7 +341,7 @@ onBeforeUnmount(() => {
   aspect-ratio: 1311 / 1128;
   touch-action: none;
 }
-.artwork img, .artwork svg {
+.artwork img, .rig {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -331,28 +349,11 @@ onBeforeUnmount(() => {
   user-select: none;
   pointer-events: none;
 }
-.artwork svg { overflow: visible; }
 .hidden { visibility: hidden; }
-.part, .sway { transform-origin: var(--pivot); }
-.left { transform: rotate(var(--left, 0deg)); }
-.right { transform: rotate(var(--right, 0deg)); }
-.tail { transform: rotate(var(--tail, 0deg)); }
-.dorsal { transform: rotate(var(--dorsal, 0deg)); }
-.sway {
-  animation: idle-sway var(--cycle) ease-in-out infinite;
-  animation-play-state: var(--idle-play-state);
-}
-.breathing {
-  transform-origin: 540px 625px;
-  animation: idle-breathe 4.8s ease-in-out infinite;
-  animation-play-state: var(--idle-play-state);
-}
-.assembly .sway, .assembly .breathing { animation: none; }
+.rig { transform-origin: 41.19% 55.41%; }
+.rig > canvas { position: absolute; }
+.rig.moving, .rig.moving > canvas:nth-child(-n+4) { will-change: transform; }
 .companion .artwork { inset: 0; width: 100%; }
-.lean { transform-origin: 540px 625px; transform: translateY(var(--lift,0px)) rotate(var(--lean,0deg)); }
-.sleeping .sway { animation-duration: 9s; }
-.sleeping .breathing { animation-duration: 7s; }
-.still .sway,.still .breathing { animation: none; }
 
 .controls {
   position: absolute;
@@ -377,18 +378,4 @@ onBeforeUnmount(() => {
 }
 .controls button:disabled { opacity: 0.65; cursor: default; }
 .controls button:hover:enabled { background: #ffe4bb; }
-@media (prefers-reduced-motion: reduce) {
-  .sway, .breathing { animation: none; }
-}
-
-@keyframes idle-sway {
-  0%, 50%, 100% { transform: rotate(0deg); }
-  25% { transform: rotate(var(--swing)); }
-  75% { transform: rotate(calc(-1 * var(--swing))); }
-}
-
-@keyframes idle-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.008, 1.012); }
-}
 </style>

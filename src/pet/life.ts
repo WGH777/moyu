@@ -14,13 +14,13 @@ export const stories: Record<Expression, string> = {
   kiss: "啵！送你一颗好运泡泡。", drowsy: "眼皮有点重了…", dizzy: "小鱼转圈圈…", star: "你也太棒了吧！",
   smug: "今天的摸鱼冠军！", startled: "哎呀，好快！", yawn: "哈啊～一起歇一歇？", sleep: "呼噜…咕噜…",
 };
-export const frameMs = 1000 / 30;
 export const holdMs = 220;
 export function blinkAt(ms: number) {
-  // Close quickly, hold for two samples, then ease back open.
-  if (ms < 0 || ms >= 245) return 1;
-  if (ms < 75) return 1 - ms / 75;
-  return Math.max(0, (ms - 140) / 105);
+  // Open hold, upper lid sweep, closed hold and a slower return.
+  if (ms < 120 || ms >= 350) return 1;
+  if (ms >= 175 && ms <= 250) return 0;
+  const t = ms < 175 ? (175 - ms) / 55 : (ms - 250) / 100;
+  return t * t * (3 - 2 * t);
 }
 
 export function idleAt(ms: number): Face {

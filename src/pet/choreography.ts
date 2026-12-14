@@ -1,0 +1,174 @@
+import type { Face } from "./life";
+import type { createLayeredMotion } from "../components/experiments/layeredMotion";
+
+export type Stroke = ReturnType<ReturnType<typeof createLayeredMotion>["step"]>;
+
+// Artwork units. Positive bend lifts both mouth corners. The two lids can lead
+// independently. Only the changing features need to be specified for each pose.
+const neutral = {
+  far: 1, near: 1, arch: 1, brow: 0, glance: 0, blush: 0,
+  width: 35, gape: 76, bend: 14, pout: 0, star: 0, tears: 0, spiral: 0,
+  roll: 0, lift: 0, fan: 0, slow: 0, squash: 0,
+};
+export type Pose = typeof neutral;
+const keys = Object.keys(neutral) as (keyof Pose)[];
+const poses: Record<Face, Partial<Pose>> = {
+  normal: {},
+  joy: { far: 0, near: 0, arch: -1, width: 60, gape: 101, bend: 29, blush: .84, roll: 3, fan: 4 },
+  snug: { far: 0, near: 0, width: 47, gape: 0, bend: 31, blush: .72, roll: 4, lift: 19 },
+  puzzled: { far: .84, near: 1.06, brow: .9, width: 24, gape: 49, bend: 0, roll: -7, lift: 8 },
+  tears: { brow: 1, width: 40, gape: 3, bend: -26, tears: 1, roll: -3, lift: -22, fan: -3 },
+  wink: { near: 0, arch: -1, width: 42, gape: 49, bend: 23, roll: 5, lift: 25, fan: 4, blush: .48 },
+  shy: { far: .69, near: .65, width: 32, gape: 0, bend: 20, blush: 1, roll: -6, lift: -18, fan: -4 },
+  wow: { far: 1.09, near: 1.09, width: 38, gape: 92, bend: 0, lift: 32, fan: 5 },
+  grumpy: { far: .76, near: .76, brow: -1, width: 41, gape: 0, bend: -22, lift: 9, fan: 4, blush: .63 },
+  kiss: { far: .06, near: .06, width: 17, gape: 4, bend: 0, pout: 1, blush: .9, roll: 4, lift: 17 },
+  drowsy: { far: .47, near: .43, width: 34, gape: 4, bend: 7, slow: .6, lift: -12 },
+  dizzy: { spiral: 1, width: 44, gape: 58, bend: 13, fan: -3 },
+  star: { star: 1, lift: 20, fan: 4, width: 51, gape: 89, bend: 22 },
+  smug: { far: .58, near: .69, width: 44, gape: 0, bend: 24, roll: 6, lift: 26, glance: 8 },
+  startled: { far: 1.09, near: 1.09, brow: 1, width: 57, gape: 51, bend: -19, roll: -4, lift: 39, fan: 6 },
+  yawn: { far: 0, near: 0, arch: -1, width: 58, gape: 152, bend: 0, roll: 5, fan: 5, lift: 26 },
+  sleep: { far: 0, near: 0, width: 34, gape: 0, bend: 16, roll: -4, lift: -28, slow: 1, fan: -2 },
+};
+
+function curve(t: number, points: readonly number[]) {
+  for (let i = 2; i < points.length; i += 2) {
+    if (t > points[i]) continue;
+    const x = Math.max(0, (t - points[i - 2]) / (points[i] - points[i - 2]));
+    return points[i - 1] + (points[i + 1] - points[i - 1]) * x * x * (3 - 2 * x);
+  }
+  return points[points.length - 1];
+}
+
+// The 4×4 sheet supplies beats in ms, never a fixed render rate.
+const paddle = [0, 0, 360, 1, 670, -.86, 1010, -.37, 1350, 0];
+const nuzzle = [0, 0, 140, 1, 340, .13, 500, 1, 700, 0];
+const yawn = [0, .12, 780, 1, 1380, .94, 2250, .05];
+const bounce = [0, 0, 120, -25, 340, 55, 620, -9, 840, 27, 1170, 0];
+const nod = [0, 0, 280, -2, 610, 4, 1000, 0];
+const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period);
+
+function direct(p: Pose, face: Face, ms: number, from: Face) {
+  Object.assign(p, neutral, poses[face]);
+  switch (face) {
+    case "sleep":
+      if (from === "yawn" || ms >= 1580) break;
+      // Droop 480, yawn 650, close 450, then settle into slow breathing.
+      if (ms < 480) Object.assign(p, neutral, poses.drowsy);
+      else if (ms < 1130) Object.assign(p, neutral, poses.yawn);
+      else p.slow = .75;
+      break;
+    case "yawn":
+      p.gape *= curve(ms, yawn);
+      p.width = 32 + p.gape * .17;
+      p.lift = p.gape * .24;
+      break;
+    case "snug":
+      if (ms < 130) { p.far = p.near = .76; p.lift = -7; }
+      else {
+        const lean = curve((ms - 130) % 700, nuzzle);
+        p.roll += 3 * lean;
+        p.lift += 32 * lean;
+        p.fan += 4 * lean;
+        p.gape += 10 * lean;
+      }
+      break;
+    case "joy": case "star": case "wow": {
+      const rise = curve(ms, bounce);
+      p.lift += rise;
+      p.squash = rise * .0007;
+      p.fan += rise * .08;
+      if (face === "joy") {
+        p.gape += 20 * wave(ms, 405);
+        p.roll += 2.7 * wave(ms - 90, 810);
+      }
+      break;
+    }
+    case "puzzled":
+      p.glance = curve(ms, [0, 0, 340, -12, 830, -12, 1210, 11, 1840, 11, 2330, 0]);
+      p.roll += curve(ms, [0, 6, 600, 0, 1100, 0, 1620, 12, 2060, 12, 2680, 5]);
+      break;
+    case "wink":
+      p.near = curve(ms, [0, .9, 160, 0, 670, 0, 970, 1]);
+      p.roll += curve(ms, nod);
+      p.fan += 4 * wave(ms, 540) * Math.exp(-ms / 950);
+      break;
+    case "shy": p.glance = -10 * wave(ms, 2350); p.roll += curve(ms, nod); break;
+    case "tears": p.bend += 5 * wave(ms, 360); p.lift -= 8 * wave(ms, 950); break;
+    case "grumpy": case "startled":
+      p.roll += 7 * wave(ms, 314) * Math.exp(-ms / 720);
+      p.fan += 3 * wave(ms, 352);
+      break;
+    case "kiss":
+      p.pout = curve(ms, [0, 0, 425, 1, 1190, 1, 1700, 0]);
+      p.gape += (1 - p.pout) * 36;
+      p.lift += 21 * p.pout;
+      break;
+    case "drowsy":
+      p.far = p.near = .33 + .22 * wave(ms + 420, 2220);
+      p.roll = 6 * (p.far - .6);
+      break;
+    case "dizzy": p.roll = 7 * wave(ms, 1060); p.lift = 28 * wave(ms + 265, 1060); break;
+    case "smug": p.roll += curve(ms, nod); break;
+  }
+}
+
+export function createPerformance() {
+  const pose = { ...neutral }, target = { ...neutral }, speed = { ...neutral };
+  let current: Face = "normal", from: Face = current;
+  let elapsed = 0, phase = 0, clock = 0;
+  for (const key of keys) speed[key] = 0;
+
+  function integrate(face: Face, dt: number, still: boolean) {
+    elapsed += dt;
+    clock += dt;
+    if (still) Object.assign(target, neutral, poses[face]);
+    else direct(target, face, elapsed, from);
+    // Closed-form damped springs retain velocity across an interruption.
+    // Lids lead, the jaw follows, then the centre of mass catches up.
+    for (const k of keys) {
+      if (still) { pose[k] = target[k]; speed[k] = 0; continue; }
+      const rate = k === "far" || k === "near" ? .036 : k === "blush" ? .009 :
+        k === "roll" || k === "lift" || k === "slow" ? .014 : .024;
+      if (target[k] === pose[k] && speed[k] === 0) continue;
+      const offset = pose[k] - target[k];
+      if (Math.abs(offset) < 1e-6 && Math.abs(speed[k]) < 1e-8) {
+        pose[k] = target[k];
+        speed[k] = 0;
+        continue;
+      }
+      const change = speed[k] + rate * offset;
+      const decay = Math.exp(-rate * dt);
+      pose[k] = target[k] + (offset + change * dt) * decay;
+      speed[k] = (speed[k] - rate * change * dt) * decay;
+    }
+    phase += dt * (1 - .65 * pose.slow);
+  }
+
+  function step(face: Face, delta: number, still = false) {
+    if (face !== current) { from = current; current = face; elapsed = 0; }
+    // Keep gesture duration on a slow display. Substeps only advance the rig,
+    // never redraw skipped frames. Discard long stalls after suspension.
+    const dt = still ? 0 : delta > 1500 ? 50 : Math.max(0, delta);
+    const steps = Math.max(1, Math.ceil(dt / 17));
+    for (let i = 0; i < steps; i++) integrate(face, dt / steps, still);
+    return { pose, phase, clock };
+  }
+  return { step };
+}
+
+export function joints(p: Pose, phase: number, input: Stroke) {
+  const stroke = (delay: number) => curve((phase + 1350 - delay) % 1350, paddle);
+  const breath = wave(phase, 3400);
+  const fan = p.fan + 3.9 * stroke(0);
+  return {
+    left: input.left * .72 + fan,
+    right: input.right * .65 - (p.fan + 4.6 * stroke(104)),
+    dorsal: -input.tail * .2 + 1.9 * wave(phase - 80, 2700) + .2 * fan,
+    tail: input.tail * .55 + 3.6 * wave(phase - 215, 2700) - 1.9 * stroke(260),
+    roll: input.turn * 4 + p.roll + .9 * wave(phase, 2700),
+    lift: input.energy * 18 + p.lift + 7 * breath,
+    stretch: .009 * breath + p.squash,
+  };
+}

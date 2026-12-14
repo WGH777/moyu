@@ -1,0 +1,108 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { createPerformance, joints } from "../src/pet/choreography.ts";
+import { createLayeredMotion } from "../src/components/experiments/layeredMotion.ts";
+import { expressions, blinkAt } from "../src/pet/life.ts";
+
+function play(track, face, ms, hz = 60) {
+  const steps = Math.round(ms / 1000 * hz);
+  let sample;
+  for (let i = 0; i < steps; i++) sample = track.step(face, ms / steps);
+  return { ...sample.pose };
+}
+
+test("16 种表情连续切换，打断时继承当前姿态，每种都有中间姿势", () => {
+  const track = createPerformance();
+  let previous = { ...track.step("normal", 0).pose };
+  for (const face of [...expressions, "normal"]) {
+    const first = track.step(face, 0).pose;
+    for (const key in first) assert.ok(Math.abs(first[key] - previous[key]) < 1e-10, face + key);
+    const samples = new Set();
+    for (let n = 0; n < 180; n++) {
+      const result = track.step(face, 1000 / 60);
+      assert.ok(Object.values(result.pose).every(Number.isFinite));
+      samples.add(JSON.stringify(Object.values(result.pose).map(v => v.toFixed(2))));
+    }
+    assert.ok(samples.size > 20, face);
+    previous = { ...track.step(face, 0).pose };
+  }
+});
+
+test("不同刷新节奏模拟同一时刻的闭眼、嘴型和转身，暂停和长断流不补播", () => {
+  const [a,b,c] = [30,60,120].map(hz => play(createPerformance(),"tears",200,hz));
+  for (const key of ["far","brow","roll","gape","tears"]) {
+    assert.ok(Math.abs(a[key] - b[key]) < .001);
+    assert.ok(Math.abs(a[key] - c[key]) < .001);
+  }
+  const track = createPerformance();
+  assert.equal(track.step("joy", 0).clock, 0);
+  assert.equal(track.step("joy", 10000).clock, 50);
+  assert.equal(track.step("joy", -2).clock, 50);
+});
+
+test("自然眨眼有半闭、闭合和睁开，眨单眼时另一只眼保持睁开", () => {
+  assert.deepEqual([120,147.5,175,250,300,350].map(blinkAt),[1,.5,0,0,.5,1]);
+  const track = createPerformance();
+  const wink = play(track,"wink",400);
+  assert.ok(wink.far > .99 && wink.near < .02);
+  assert.ok(play(track,"wink",800).near > .98);
+});
+
+test("手动入睡先垂眼再打哈欠，自动哈欠后不重复，唤醒途中能平滑改为抚摸", () => {
+  const track = createPerformance();
+  const sleepy = play(track,"sleep",400);
+  assert.ok(sleepy.near > .2 && sleepy.near < .6);
+  assert.ok(play(track,"sleep",520).gape > 125);
+  const asleep = play(track,"sleep",1100);
+  assert.ok(asleep.near < .001 && asleep.gape < .01);
+  const half = play(track,"normal",50);
+  assert.ok(half.near > .1 && half.near < .9);
+  assert.ok(play(track,"snug",500).near < .01);
+  play(track,"yawn",2450);
+  assert.ok(play(track,"sleep",800).gape < 1);
+});
+
+test("左右胸鳍错峰，连续抚摸十秒后松手，摆尾随惯性回到待机节奏", () => {
+  const track = createPerformance();
+  const motion = createLayeredMotion();
+  let leftPeak = 0, rightPeak = 0, maxL = 0, maxR = 0;
+  for (let t = 10; t <= 1350; t += 10) {
+    const {pose,phase} = track.step("normal",10);
+    const {left,right} = joints(pose,phase,motion.step(t,10));
+    if (left > maxL) { leftPeak = t; maxL = left; }
+    if (-right > maxR) { rightPeak = t; maxR = -right; }
+  }
+  assert.ok(rightPeak - leftPeak >= 90);
+  let high = -Infinity, low = Infinity;
+  for (let t = 0; t < 10000; t += 10) {
+    motion.move(130 + 52 * Math.sin(t / 180),135,t);
+    const {pose,phase} = track.step("snug",10);
+    const input = motion.step(t,10);
+    const body = joints(pose,phase,input);
+    if (t > 9000) { high = Math.max(high,body.lift); low = Math.min(low,body.lift); }
+    if (t > 100) assert.equal(input.mood,"content");
+  }
+  assert.ok(high - low > 10);
+  motion.release();
+  assert.ok(motion.step(10000,10).energy > 0);
+  for (let i = 1; i < 300; i++) motion.step(10000 + i * 10,10);
+  assert.ok(motion.step(13000,10).settled);
+});
+
+test("减少动态时直接显示指定静态表情，不推进动画", () => {
+  const track = createPerformance();
+  const sleep = track.step("sleep",500,true);
+  assert.equal(sleep.pose.far,0);
+  assert.equal(sleep.pose.gape,0);
+  assert.equal(track.step("wink",500,true).pose.far,1);
+  assert.equal(track.step("normal",500,true).phase,0);
+});
+
+test("渲染变慢时跳过的画面不拖长哈欠，只输出当前姿势", () => {
+  const track = createPerformance();
+  const nominal = play(createPerformance(), "sleep", 900);
+  for (const dt of [100, 600, 200]) track.step("sleep", dt);
+  const sample = track.step("sleep", 0);
+  assert.ok(Math.abs(sample.clock - 900) < .01);
+  assert.ok(Math.abs(nominal.gape - sample.pose.gape) < .1 && sample.pose.gape > 130);
+});

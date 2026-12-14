@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import {
-  blinkAt, care, cleanName, constrain, expressions, faces, frameMs, fresh, growth, idleAt, inside, restore, stories,
+  blinkAt, care, cleanName, constrain, expressions, faces, fresh, growth, idleAt, inside, restore, stories,
 } from "../src/pet/life.ts";
 
 test("图鉴包含 16 个不同表情，每个都配有回应", () => {
@@ -11,9 +11,9 @@ test("图鉴包含 16 个不同表情，每个都配有回应", () => {
   for (const id of expressions) assert.ok(stories[id].length);
 });
 test("眨眼时间轴按 30 Hz 采样能闭眼、复原，低帧率跳过后不会卡住", () => {
-  const lids = Array.from({length:10}, (_, i) => blinkAt(i * frameMs));
+  const lids = Array.from({length:13}, (_, i) => blinkAt(i * 1000 / 30));
   assert.equal(lids[0], 1);
-  assert.equal(lids[3], 0);
+  assert.equal(lids[6], 0);
   assert.equal(lids.at(-1), 1);
   assert.equal(blinkAt(10000), 1);
   for (const value of lids) assert.ok(value >= 0 && value <= 1);
