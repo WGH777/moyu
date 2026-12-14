@@ -3,6 +3,20 @@ import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { createLayeredMotion, type Reaction } from "./layeredMotion";
 import original from "../../assets/fish/tuantuan-cropped.png";
 
+import FaceLayer from "../../pet/FaceLayer.vue";
+import { blinkAt, frameMs, inside, type Face } from "../../pet/life";
+
+const props = withDefaults(defineProps<{
+  screen?: Window; companion?: boolean; face?: Face; quiet?: boolean; frozen?: boolean; name?: string;
+}>(), { face: "normal", name: "团团" });
+const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; unavailable: [] }>();
+const sleeping = computed(() => props.face === "sleep");
+const visibleFace = computed(() => {
+  if (props.face !== "normal") return props.face;
+  if (mood.value === "surprised") return "startled";
+  return "normal";
+});
+
 // All clip paths, anchors and the comparison image share the original artwork's
 // coordinate system. Only the fin roots overlap, so they stay covered when turning.
 const id = useId();
@@ -25,13 +39,20 @@ const stage = ref<HTMLElement>();
 const playing = ref(true);
 const assembly = ref(false);
 const reduced = ref(false);
+let host: Window = window;
 const hidden = ref(document.hidden);
-const running = computed(() => playing.value && !assembly.value && !reference.value && !reduced.value && !hidden.value);
+const running = computed(() => playing.value && !assembly.value && !reference.value && !reduced.value && !props.quiet && !props.frozen && !hidden.value);
 const mood = ref<Reaction>("relaxed");
 const labels = { relaxed: "放松", curious: "好奇", content: "享受抚摸", surprised: "吓了一跳" };
 let motion = createLayeredMotion();
 let frame = 0;
 let lastFrame = 0;
+let nextFrame = 0;
+let lastReward = -Infinity;
+let blinkStart = -Infinity;
+let blinkTimer = 0;
+let lastGaze = -Infinity;
+let quietSample: { x: number; y: number; at: number } | undefined;
 let demo: { fast: boolean; start: number } | undefined;
 let media: MediaQueryList | undefined;
 let mask: ImageData | undefined;
@@ -46,24 +67,38 @@ function loadMask(event: Event) {
   canvas.height = maskHeight;
   try {
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return emit("unavailable");
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     mask = ctx.getImageData(0, 0, canvas.width, canvas.height);
   } catch (error) {
-    console.error("分层实验无法读取鱼身透明度", error);
+    emit("unavailable");
+    console.error("无法读取鱼身透明度", error);
   } finally {
     canvas.width = canvas.height = 0;
   }
 }
 
 function schedule() {
-  if (!frame && running.value) frame = requestAnimationFrame(tick);
+  if (!frame && running.value) frame = host.requestAnimationFrame(() => tick(performance.now()));
+}
+
+function planBlink() {
+  host.clearTimeout(blinkTimer);
+  if (!props.companion || !running.value || sleeping.value) return;
+  blinkTimer = host.setTimeout(() => {
+    blinkStart = performance.now();
+    schedule();
+    planBlink();
+  }, 2800 + Math.random() * 3700);
 }
 
 function tick(now: number) {
   frame = 0;
   const el = stage.value;
   if (!running.value || !el) return;
+  if (lastFrame && now < nextFrame - 1) return schedule();
+  nextFrame = !lastFrame || now - nextFrame > frameMs ? now + frameMs : nextFrame + frameMs;
+  if (now - lastGaze > 1800 && !demo) motion.leave();
   if (demo) {
     const elapsed = Math.max(0, now - demo.start);
     if (demo.fast && elapsed < 420) {
@@ -78,6 +113,11 @@ function tick(now: number) {
   }
   const pose = motion.step(now, lastFrame ? now - lastFrame : 16);
   mood.value = pose.mood;
+  if (!demo && pose.mood === "content" && now - lastReward > 5100) {
+    lastReward = now;
+    emit("stroke");
+  }
+  const blink = blinkAt(now - blinkStart);
   const set = (key: string, value: number, unit = "deg") =>
     el.style.setProperty("--" + key, value.toFixed(3) + unit);
   set("left", pose.left * 0.72);
@@ -87,38 +127,59 @@ function tick(now: number) {
   set("look-x", pose.lookX * 3.5, "px");
   set("look-y", pose.lookY * 3.5, "px");
   set("lid", pose.lids, "");
+  set("blink", blink, "");
+  set("lash", blink < .19 ? 1 : 0, "");
+  set("lean", pose.turn * 4);
+  set("lift", pose.energy * -18, "px");
   lastFrame = now;
-  if (!pose.settled || demo) schedule();
+  if (!pose.settled || demo || now - blinkStart < 245) schedule();
   else lastFrame = 0;
 }
 
 function leave() {
+  quietSample = undefined;
   if (demo) return;
   motion.leave();
   if (mood.value !== "relaxed") schedule();
 }
 
 function release() {
+  quietSample = undefined;
   demo = undefined;
   motion.release();
   if (mood.value !== "relaxed") schedule();
 }
 
-function move(event: PointerEvent) {
-  if (!running.value || !artwork.value || !mask) return;
-  const touch = event.pointerType === "touch" && event.isPrimary;
-  if (!touch && (event.buttons || event.pointerType !== "mouse")) return release();
+function hit(event: PointerEvent) {
+  if (!artwork.value || !mask) return;
   const box = artwork.value.getBoundingClientRect();
-  if (!box.width || !box.height) return;
   const u = (event.clientX - box.left) / box.width;
   const v = (event.clientY - box.top) / box.height;
-  // A fixed alpha map keeps the fins' own movement from inventing strokes.
-  const col = Math.floor(u * mask.width);
-  const row = Math.floor(v * mask.height);
-  if (col < 0 || row < 0 || col >= mask.width || row >= mask.height
-    || mask.data[4 * (row * mask.width + col) + 3] < 64) return leave();
+  if (inside(mask, u, v)) return { u, v };
+}
+defineExpose({ hit, preview, release });
+
+function move(event: PointerEvent) {
+  if (!artwork.value || !mask || props.frozen || hidden.value || assembly.value || reference.value || !playing.value) return;
+  const touch = event.pointerType === "touch" && event.isPrimary;
+  if (!touch && (event.buttons || event.pointerType !== "mouse")) return release();
+  const point = hit(event);
+  if (!point) return leave();
+  const { u, v } = point;
+  lastGaze = performance.now();
+  emit("touch");
+  if (!running.value) {
+    const sample = quietSample;
+    quietSample = { x:event.clientX, y:event.clientY, at:lastGaze };
+    if (sample && lastGaze - sample.at < 220 && lastGaze - lastReward > 5100
+      && Math.hypot(event.clientX - sample.x, event.clientY - sample.y) >= 1) {
+      emit("stroke");
+      lastReward = lastGaze;
+    }
+    return;
+  }
   if (demo) release();
-  motion.move(26 + u * 228, 27 + v * 196, event.timeStamp);
+  motion.move(26 + u * 228, 27 + v * 196, event.timeStamp + (host.performance.timeOrigin - performance.timeOrigin));
   schedule();
 }
 
@@ -132,16 +193,46 @@ function preview(fast: boolean) {
 }
 
 function stop() {
-  cancelAnimationFrame(frame);
-  frame = lastFrame = 0;
+  host.cancelAnimationFrame(frame);
+  frame = lastFrame = nextFrame = 0;
+  host.clearTimeout(blinkTimer);
+  blinkStart = -Infinity;
   demo = undefined;
   motion.release();
 }
 
-function syncVisibility() { hidden.value = document.hidden; }
+function syncVisibility() { hidden.value = host.document.hidden; }
+function listen() {
+  host.document.addEventListener("visibilitychange", syncVisibility);
+  host.addEventListener("blur", release);
+}
+function detach() {
+  host.document?.removeEventListener("visibilitychange", syncVisibility);
+  host.removeEventListener("blur", release);
+}
+watch(() => props.screen, target => {
+  stop();
+  detach();
+  host = target ?? window;
+  listen();
+  syncVisibility();
+  planBlink();
+  schedule();
+});
 function syncPreference() { reduced.value = media?.matches ?? false; }
 
-watch(running, value => { if (value) schedule(); else stop(); });
+watch(mood, value => emit("reaction", value));
+watch([running, sleeping], () => {
+  if (!running.value) return stop();
+  if (sleeping.value) release();
+  planBlink();
+  schedule();
+});
+watch([() => props.quiet, () => props.frozen], () => {
+  motion = createLayeredMotion();
+  stage.value?.removeAttribute("style");
+  mood.value = "relaxed";
+});
 watch([reduced, assembly, reference, hidden], () => {
   motion = createLayeredMotion();
   mood.value = "relaxed";
@@ -151,22 +242,21 @@ watch([reduced, assembly, reference, hidden], () => {
 onMounted(() => {
   media = window.matchMedia("(prefers-reduced-motion: reduce)");
   syncPreference();
+  planBlink();
   media.addEventListener("change", syncPreference);
-  document.addEventListener("visibilitychange", syncVisibility);
-  window.addEventListener("blur", release);
+  listen();
 });
 
 onBeforeUnmount(() => {
   stop();
   media?.removeEventListener("change", syncPreference);
-  document.removeEventListener("visibilitychange", syncVisibility);
-  window.removeEventListener("blur", release);
+  detach();
 });
 </script>
 
 <template>
-  <div class="idle-preview" :class="{ assembly, reference }" :style="{ '--idle-play-state': running ? 'running' : 'paused' }">
-    <div ref="stage" class="idle-stage" role="img" :aria-label="reference ? '团团原画' : '团团分层互动预览'"
+  <div class="idle-preview" :class="[{ assembly, reference, companion, sleeping, still: quiet || reduced }, face]" :style="{ '--idle-play-state': running ? 'running' : 'paused' }">
+    <div ref="stage" class="idle-stage" role="img" :aria-label="companion ? name : reference ? '团团原画' : '团团分层互动预览'"
       @pointermove="move" @pointerleave="leave" @pointerdown="release" @pointerup="release" @pointercancel="release">
       <div ref="artwork" class="artwork">
         <img :src="original" :class="{ hidden: !reference }" :draggable="false" alt="" @load="loadMask" />
@@ -190,7 +280,7 @@ onBeforeUnmount(() => {
               <stop stop-color="#ffe3ce" /><stop offset=".6" stop-color="#ffdecb" /><stop offset="1" stop-color="#ffab99" />
             </linearGradient>
           </defs>
-          <g class="breathing">
+          <g class="lean"><g class="breathing">
             <g v-for="fin in fins" :key="fin.name" :class="['part', fin.name]"
               :style="{ '--pivot': fin.pivot, '--cycle': fin.cycle, '--swing': fin.swing }">
               <g class="sway">
@@ -198,19 +288,12 @@ onBeforeUnmount(() => {
               </g>
             </g>
             <use :href="'#' + id + '-art'" :clip-path="clip('torso')" />
-            <g v-if="!assembly">
-              <g v-for="eye in ['far', 'near']" :key="eye">
-                <rect width="1311" height="1128" :fill="clip(eye + '-skin')" :clip-path="clip(eye)" />
-                <g :class="['eye', eye]">
-                  <use :href="'#' + id + '-art'" :clip-path="clip(eye)" />
-                </g>
-              </g>
-            </g>
-          </g>
+            <FaceLayer v-if="!assembly" :id="id" :face="visibleFace" />
+          </g></g>
         </svg>
       </div>
     </div>
-    <div class="controls" data-no-window-drag>
+    <div v-if="!companion" class="controls" data-no-window-drag>
       <span>{{ reference ? "正式原画" : assembly ? "静态装配" : reduced ? "已减少动态" : !playing ? "已暂停" : labels[mood] }}</span>
       <div>
         <button type="button" :disabled="!running" @click="preview(false)">试轻抚</button>
@@ -265,9 +348,11 @@ onBeforeUnmount(() => {
   animation-play-state: var(--idle-play-state);
 }
 .assembly .sway, .assembly .breathing { animation: none; }
-.far { transform-origin: 231px 574px; }
-.near { transform-origin: 580px 673px; }
-.eye { transform: translate(var(--look-x, 0px), var(--look-y, 0px)) scaleY(var(--lid, 1)); }
+.companion .artwork { inset: 0; width: 100%; }
+.lean { transform-origin: 540px 625px; transform: translateY(var(--lift,0px)) rotate(var(--lean,0deg)); }
+.sleeping .sway { animation-duration: 9s; }
+.sleeping .breathing { animation-duration: 7s; }
+.still .sway,.still .breathing { animation: none; }
 
 .controls {
   position: absolute;

@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { onBeforeUnmount } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -9,6 +10,7 @@ export function useWindowDrag() {
 
   function onPointerDown(event: PointerEvent) {
     cleanup?.();
+    if (!isTauri()) return;
 
     if (
       event.pointerType !== "mouse" ||

@@ -12,15 +12,15 @@
   "app": {
     "windows": [
       {
-        "title": "moyu",
-        "width": 800,
-        "height": 600,
+        "title": "摸鱼 · 团团",
+        "width": 340,
+        "height": 390,
         "transparent": true,
         "decorations": false,
         "shadow": false,
         "focus": false,
         "focusable": true,
-        "resizable": true
+        "resizable": false
       }
     ],
     "security": {

@@ -1,7 +1,44 @@
-# Tauri + Vue + TypeScript
+# 摸鱼 · 团团的海湾
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+一只会认出轻抚和快扫的小金鱼。无需登录，初次打开默认静音。Web 版有海湾和浏览器小窗，Windows 版使用 Tauri 透明窗口。两种环境的进度独立保存。
 
-## Recommended IDE Setup
+## 拿到离线文件后
 
-- [VS Code](https://code.visualstudio.com/) + [Vue - Official](https://marketplace.visualstudio.com/items?itemName=Vue.volar) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+1. 下载完整的 `moyu.html`，在电脑上用 Chrome 或 Edge 打开。文件预览器可能禁止互动。
+2. 把鼠标移过鱼身就能抚摸。按住拖动可以换位置。手机上用手指轻划，长按约半秒后移动可以拖动。
+3. 试试底部的「摸摸」「喂食」「泡泡」「小憩」「表情」。戳破五颗大泡泡就完成一局。小憩后轻抚或点「唤醒」。
+4. 右上角的「桌面小窗」只在支持文档画中画的浏览器顶层页面显示。保留原标签页，关闭小窗会自动回到海湾。浏览器小窗带有背景。
+5. 点左上角或齿轮可以改名、换鱼色、调大小、减少动态，Web 版还可更换海湾或让鱼回到中央。三种配色都使用团团原画。
+
+每 20 颗心升一级。喂食每分钟可获得一次 3 颗心，抚摸和泡泡共享 5 秒奖励间隔，分别可获得 1 颗或 2 颗心。动作反馈在间隔内继续。离开不会扣分。
+
+进度和设置保存在当前浏览器或 WebView 的本地存储中。隐私模式、清理数据、移动离线文件或换浏览器可能让进度无法延续。请避免同时打开多份副本。
+
+## 从仓库运行
+
+在项目根目录打开 PowerShell。Web 开发需要 Node.js 24 和 pnpm。已安装锁定依赖的工作区可以跳过第一条命令。
+
+```powershell
+pnpm.cmd install --frozen-lockfile --ignore-scripts
+pnpm.cmd test
+pnpm.cmd run build
+pnpm.cmd run offline
+```
+
+- 测试应无失败。标准 Web 构建写入 `dist`，随后离线构建生成 `dist/moyu.html`。再次标准构建会清理这个目录。
+- 运行 `pnpm.cmd dev`，打开终端显示的地址。开发时在地址末尾加 `?lab` 可切回旧版整图、单鳍和分层对照。正式构建不包含实验菜单。
+- 贴图使用仓库已有原画。眼睛、嘴型、鳍、尾巴分别受控。互动姿态按每秒 30 次的目标节奏采样，待机动效使用浏览器动画。没有实测帧率或资源占用结论。
+
+## Windows 原生版
+
+需要 Windows x64、WebView2、Rust MSVC、Cargo、Visual Studio C++ 构建工具和 Windows SDK。已有完整环境时，在上述项目目录执行以下命令。
+
+```powershell
+pnpm.cmd run windows
+```
+
+命令仅构建 x64 EXE，要求 Cargo 遵守锁文件。第一次会按本机依赖缓存情况访问依赖源。成功后打开 `src-tauri\target\x86_64-pc-windows-msvc\release\moyu.exe`。若提示缺少 Cargo、链接器或 SDK，请先使用离线版。不要绕过系统提示或解除 CI 审查暂停。
+
+鼠标移入显示控件。拖动鱼身移动窗口，图钉切换置顶，右上角关闭退出。透明像素用于识别抚摸，窗口能否穿透点击需要单独实测。当前版本未提供已验证的 Windows 安装包。
+
+[验收记录与清单](docs/COMPANION_QA.md) · [资源与权限审查](docs/security/reviews/tuantuan-companion.md)

@@ -1,0 +1,135 @@
+:root {font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;color:#24546b;font-synthesis:none}
+* {box-sizing:border-box}
+html,body,#app,.bay {width:100%;height:100%;margin:0;overflow:hidden}
+button,input {color:inherit;font:inherit}
+button {appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;border:0;background:none;cursor:pointer;padding:0;transition:transform .18s,background-color .18s;touch-action:manipulation}
+button:focus-visible,input:focus-visible {outline:3px solid #15668f;outline-offset:2px}
+button:disabled {opacity:.55;cursor:default}
+button:active:enabled {transform:scale(.94)}
+.bay {position:relative;isolation:isolate;display:grid;grid-template-rows:auto 1fr auto;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;--paper:#fffffff0;--lifted:inset 0 1px 1px white,0 4px 0 #1c688220,0 9px 28px #12709320}
+.theme1 .lagoon {filter:hue-rotate(159deg) saturate(.88)}
+.theme2 .lagoon {filter:hue-rotate(38deg) brightness(.6) saturate(1.1)}
+.top,footer {display:flex;align-items:center;position:relative;pointer-events:none;z-index:3}
+.top {justify-content:space-between;padding:clamp(16px,3.4vh,38px) clamp(16px,4vw,64px) 0}
+.identity,.tools button,.dock,.words,.reward {box-shadow:var(--lifted);background:var(--paper);border:1px solid #ffffffdc;pointer-events:auto}
+.identity {padding:8px 19px 8px 9px;border-radius:50px;gap:11px}
+.badge {background:linear-gradient(#ffebbf,#ffe2a7);border:2px solid #fff;box-shadow:0 1px 4px #e5965740;width:54px;height:54px;display:grid;place-items:center;border-radius:100%}
+.badge svg {width:44px;height:44px}
+.nameplate {display:grid;gap:3px;min-width:109px}
+.name,.meter,.tools {display:flex;align-items:center;gap:8px}
+.name {font-size:19px;font-weight:750;line-height:1.25}
+.name small {background:#fff0c5;border-radius:8px;color:#a45824;font:bold 12px/1.65 system-ui;padding:0 7px}
+.meter {font:bold 11px system-ui;gap:4px;color:#548196}
+.meter svg {width:18px;height:18px}
+.track {overflow:hidden;height:7px;flex:1;border-radius:8px;background:#dcecf0;min-width:55px}
+.track i {display:block;height:100%;background:linear-gradient(90deg,#ff9b87,#ff637f);border-radius:8px;transition:width .4s}
+.tools {gap:12px}
+.tools button {border-radius:50%;width:48px;height:48px;color:#27657b}
+.tools svg {width:27px;height:27px}
+.tools button.active,.dock button.active {background:#ffecac}
+.water {position:relative;min-height:0}
+.swimmer {position:absolute;left:50%;top:54%;width:min(calc(min(44vw,46vh,490px) * var(--size)),80vw);aspect-ratio:1311 / 1128;transform:translate(calc(-50% + var(--x)),calc(-50% + var(--y)));touch-action:none;cursor:grab}
+.swimmer.dragging {cursor:grabbing}
+.playing .swimmer {transition:transform .5s cubic-bezier(.18,.85,.34,1)}
+.drift {width:100%;height:100%;animation:drift 7.7s ease-in-out infinite;filter:drop-shadow(0 16px 14px #02648936)}
+.coat1 .drift {filter:hue-rotate(322deg) drop-shadow(0 16px 14px #02648936)}
+.coat2 .drift {filter:hue-rotate(204deg) drop-shadow(0 16px 14px #02648936)}
+.swimmer.shy .drift,.swimmer.wink .drift,.swimmer.puzzled .drift {animation:tilt 2.3s ease-in-out both}
+.swimmer.sleep .drift {animation:doze 7s ease-in-out infinite}
+.swimmer.joy .drift,.swimmer.star .drift,.swimmer.wow .drift {animation:hop .84s ease-in-out 2}
+.swimmer.dizzy .drift,.swimmer.grumpy .drift,.swimmer.startled .drift {animation:wiggle .42s ease-in-out 3}
+.words {position:absolute;top:max(6px,calc(52% + var(--offset,0px) - min(22vw,23vh,245px) * var(--size) - 62px));left:50%;transform:translateX(-50%);font-weight:650;font-size:clamp(14px,1.35vw,18px);border-radius:30px;padding:12px 23px;white-space:nowrap;pointer-events:none;color:#24566c;animation:hello .38s ease-out}
+.words:after {content:"";position:absolute;bottom:-10px;left:48%;border:5px solid transparent;border-left-width:10px;border-right-width:10px;border-top:10px solid var(--paper);border-bottom:0}
+.reward,.snore {position:absolute;right:7%;top:12%;font:bold 18px system-ui;pointer-events:none}
+.reward {display:flex;align-items:center;gap:3px;padding:4px 10px;border-radius:20px;color:#e3515f;animation:collect 1.4s ease-out both}
+.snore {font-size:32px;color:white;text-shadow:0 2px 6px #237195;animation:snore 2.7s infinite}
+.crumbs i {position:absolute;top:60%;left:25%;width:4.6%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 33% 26%,#fff8ad,#ffb63b 45%,#d66925);animation:bite .72s both}
+.crumbs i:nth-child(2){animation-delay:.17s}.crumbs i:nth-child(3){animation-delay:.34s}
+.bubble {position:absolute;transform:translate(-50%,-50%);width:clamp(54px,8vw,102px);aspect-ratio:1;border-radius:100%;background:radial-gradient(circle at 32% 20%,#fff 2%,#ffffff95 7%,transparent 12%),radial-gradient(circle at 50% 46%,#89e4ff66 38%,#e1ffebcc 61%,#ffbbee 71%);box-shadow:0 0 0 2px #fffd,0 0 24px #e7ffffaa,inset 0 0 8px #fffb;animation:bob 2.5s infinite}
+.bubble:active:enabled {transform:translate(-50%,-50%) scale(.95)}
+footer {flex-direction:column;justify-content:center;gap:18px;padding:0 0 max(24px,4vh)}
+.dock {display:flex;align-items:center;justify-content:center;gap:clamp(3px,1.5vw,20px);border-radius:36px;background:linear-gradient(172deg,#fffef6,#fffaf0f2);box-shadow:0 5px 0 #ffe4b5,0 14px 32px #1d697643;padding:10px 20px}
+.dock button {display:flex;flex-direction:column;gap:5px;padding:6px 0 4px;width:clamp(58px,6vw,82px);border-radius:23px;font-size:15px;font-weight:650;color:#375867;letter-spacing:.06em}
+.dock svg {width:40px;height:40px}
+.hint {margin:0;line-height:1.6;color:#345872;font-size:14px;font-weight:600;text-shadow:0 1px 4px #fff,0 1px 4px white}
+dialog {padding:0;border:none;border-radius:26px;width:min(412px,94vw);max-height:94vh;background:#fffcf4;color:#235063;box-shadow:0 20px 65px #103f6055;overscroll-behavior:contain}
+dialog::backdrop {background:#0e4d694f}
+section {padding:23px}
+h2 {font-size:20px;margin:0}
+section p {font-size:14px;color:#547184;line-height:1.6;margin:14px 0}
+.row {display:flex;align-items:center;gap:7px;margin-top:12px}
+.row.heading {margin:0 0 15px;justify-content:space-between}
+.cross {width:35px;height:35px;border-radius:50%;background:#eaf4f3}
+.faces {display:grid;gap:8px;grid-template-columns:repeat(4,1fr)}
+.chip,.faces button,.done,input {min-width:0;flex:1;border-radius:14px;min-height:39px;background:#e6f3f4;font-size:14px;font-weight:600}
+.faces button {min-height:52px}
+.faces button:nth-child(3n+1){background:#ffe4cb}
+.faces button:nth-child(3n+2){background:#fce3e6}
+.row b,.row label {width:65px;font-size:14px;font-weight:650}
+input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
+.done,.chip[aria-pressed=true] {color:white;background:#137980}
+@media(hover:hover){
+  .dock button:enabled:hover,.faces button:hover,.chip[aria-pressed=false]:hover {background:#ffebc8;transform:translateY(-2px)}
+  .tools button:enabled:hover,.identity:hover {transform:translateY(-2px);background:white}
+}
+@keyframes drift {0%,100%{transform:translate(-1%,-1%) rotate(-1deg)}38%{transform:translate(1.1%,1.5%) rotate(1.5deg)}73%{transform:translate(1.5%,-1.5%) rotate(.2deg)}}
+@keyframes doze {50%{transform:translateY(3%) rotate(5deg)}}
+@keyframes tilt {38%,65%{transform:rotate(-7deg) translateY(-2%)}}
+@keyframes hop {45%{transform:translateY(-7%) rotate(-4deg)}}
+@keyframes wiggle {30%{transform:rotate(4deg)}75%{transform:rotate(-4deg)}}
+@keyframes hello {from{opacity:0;translate:0 7px}}
+@keyframes collect {0%{opacity:0;translate:0 8px}25%,72%{opacity:1}100%{opacity:0;translate:0 -40px}}
+@keyframes snore {0%,100%{opacity:0}50%{opacity:1;translate:10px -24px}}
+@keyframes bite {0%{opacity:0;translate:-440% -470%}30%{opacity:1}100%{translate:0;scale:.3;opacity:0}}
+@keyframes bob {50%{translate:0 -7px}}
+@media(max-width:740px) {
+  .top {padding:18px 15px 0}
+  .identity {padding:5px 12px 5px 6px;gap:6px}
+  .name {font-size:16px}.nameplate {min-width:80px;max-width:118px}
+  .meter {font-size:10px;gap:2px}.track {min-width:34px}
+  .tools {gap:7px}.tools button,.badge {width:39px;height:39px}
+  .tools svg {width:23px;height:23px}.badge svg {width:31px;height:31px}
+  .swimmer {width:min(calc(min(72vw,40vh) * var(--size)),80vw);top:51%}
+  .words {top:max(12px,calc(51% + var(--offset,0px) - min(34vw,19vh) * var(--size) - 67px))}
+  .dock {gap:0;padding:8px 5px;border-radius:29px}
+  .dock button {width:min(17.6vw,74px);font-size:14px}
+  .dock svg {width:34px;height:34px}
+  .hint {font-size:12px}footer {padding-bottom:max(28px,5vh);gap:16px}
+}
+@media(max-height:550px) {
+  .top {padding:8px 12px 0}.badge,.hint {display:none}
+  .tools button {width:32px;height:32px}.identity {padding:4px 12px}
+  .name {font-size:14px}.meter {font-size:10px}.meter svg {width:12px;height:12px}
+  footer {padding-bottom:12px}.dock {padding:4px 9px;gap:1px;border-radius:20px}
+  .dock button {width:60px;font-size:12px;gap:1px}.dock svg {width:25px;height:25px}
+  .swimmer {width:calc(min(50vh,55vw) * var(--size));top:56%}
+  .words {top:0;font-size:12px;padding:6px 12px}
+  .words:after {display:none}
+  section {padding:14px}section p {font-size:12px;margin:6px 0}
+  .row {margin-top:6px}.row.heading {margin-bottom:7px}
+  .chip,.done,input {min-height:32px;font-size:13px}.faces button {min-height:38px}
+}
+.mini .top {padding:6px 7px 0}.mini .tools {gap:4px}.mini .tools button {width:30px;height:30px}
+.mini .tools svg {width:20px;height:20px}.mini .dock button {width:min(17vw,56px)}
+.mini .identity {padding:4px 9px}.mini .nameplate {min-width:86px;max-width:111px}
+.mini .name {white-space:nowrap;overflow:hidden;max-width:110px}.mini .name small {font-size:9px;padding:0 4px}
+.mini .swimmer {width:calc(min(57vh,66vw) * var(--size))}
+.mini .words {top:6px}.mini footer{padding-bottom:9px}
+.native .top,.native footer {opacity:0;transition:opacity .2s}
+.native:hover .top,.native:hover footer,.native:has(:focus-visible) .top,.native:has(:focus-visible) footer,.native.playing footer {opacity:1}
+.native .water {background:transparent}.native .drift {filter:none}.native .coat1 .drift{filter:hue-rotate(322deg)}.native .coat2 .drift{filter:hue-rotate(204deg)}
+.paused *,.quiet * {animation-play-state:paused!important}
+.quiet * {animation:none!important;transition:none!important}
+.quiet .crumbs {display:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.return {height:100%;display:flex;align-items:center;justify-content:center;gap:18px;flex-direction:column;background:#dcf9fa;font-size:18px}
+.return svg {width:88px;height:88px}
+.return button {padding:10px 25px;flex:none}
+.name > span {max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:440px){.tools {gap:5px}.tools button {width:35px;height:35px}.top {padding-inline:10px}.nameplate {max-width:92px}.identity{gap:3px;padding-right:9px}.badge{width:32px;height:32px}}
+@media(max-width:338px){.badge{display:none}.tools button{width:32px;height:32px}}
+
+.words.moving {left:clamp(min(46%,155px),calc(50% + var(--x)),max(54%,100% - 155px));--offset:var(--y)}
+.kiss-heart {position:absolute;left:23%;top:58%;pointer-events:none;animation:kiss 2.3s ease-out both}
+.kiss-heart svg {width:clamp(20px,3vw,40px);height:auto;filter:drop-shadow(0 2px 2px #ff6f8155)}
+@keyframes kiss {0%{opacity:0;transform:scale(.3)}30%,65%{opacity:1}100%{transform:translate(-225%,-220%) rotate(-18deg) scale(1.45);opacity:0}}

@@ -1,8 +1,9 @@
+import { holdMs as HOLD_MS } from "../../pet/life.ts";
+
 // All coordinates are in the preview's 280px design space, time in milliseconds.
 export type Reaction = "relaxed" | "curious" | "content" | "surprised";
 type Sample = { x: number; y: number; at: number };
 
-const HOLD_MS = 220;
 const clamp = (x: number) => Math.max(-1, Math.min(1, x));
 
 export function createLayeredMotion() {
@@ -81,7 +82,7 @@ export function createLayeredMotion() {
     const settled = !active && !startled && energy < 0.001 && Math.abs(turn) < 0.001
       && Math.abs(lookX - gazeX * 3.5) < 0.01 && Math.abs(lookY - gazeY * 2.5) < 0.01
       && Math.abs(lids - 1) < 0.002 && Math.max(Math.abs(left), Math.abs(right), Math.abs(tail)) < 0.03;
-    return { mood, left, right, tail, lookX, lookY, lids, settled, energy };
+    return { mood, left, right, tail, lookX, lookY, lids, settled, energy, turn };
   }
 
   return { move, leave, release, step };

@@ -1,0 +1,36 @@
+<script setup lang="ts">
+defineProps<{ icon: string }>();
+</script>
+<template>
+  <svg viewBox="0 0 40 40" width="24" height="24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true">
+    <g v-if="icon==='hand'" stroke="#a44d31" stroke-width="1.9" fill="#ffbf83">
+      <path d="M12 33 Q6 28 4 21 C3 17 6 16 9 19 L13 23 L10 11 Q10 6 14 8 L18 18 L17 6 C18 2 22 2 23 6 L24 17 L27 8 C29 4 33 6 32 10 L30 20 L34 15 C37 12 40 16 37 20 L32 31 Q27 39 17 36Z"/>
+      <path d="M7 4 Q2 0 2 5 Q2 8 7 11 Q14 6 11 4 Q9 2 7 4" fill="#ff6d72" stroke="#dd5557"/>
+      <path d="M14 23 Q20 23 20 29" fill="none"/>
+    </g>
+    <g v-else-if="icon==='food'" stroke-width="1.9" stroke="#975129">
+      <path d="M6 14 L28 8 L33 29 Q30 36 14 37Z" fill="#ffb334"/><path d="M10 21 L30 15 L32 26 L13 32Z" fill="#fff5c3"/>
+      <rect x="3" y="8" width="26" height="8" rx="3" transform="rotate(-16 3 8)" fill="#ff7361"/>
+      <path d="M16 25 Q19 18 24 22 L27 19 L28 24 L24 23 Q21 29 16 25" stroke="none" fill="#eb7350"/>
+      <circle cx="35" cy="6" r="2.3" fill="#ffca62"/>
+    </g>
+    <g v-else-if="icon==='play'" stroke="#2779a1" stroke-width="1.9">
+      <circle cx="15" cy="24" r="12" fill="#74dbf8"/><circle cx="30" cy="10" r="7" fill="#abf4ed"/><circle cx="34" cy="28" r="3" fill="#ced0ff"/>
+      <path d="M8 23 Q9 18 14 17 M27 9 L29 7" stroke="white" stroke-width="3.4"/>
+    </g>
+    <g v-else-if="icon==='sleep'" stroke-width="2"><path d="M22 4 A17 17 0 1 0 36 25 Q15 31 22 4" fill="#b8a5f7" stroke="#7153ab"/><path d="M31 4 L33 10 L39 12 L33 14 L31 20 L29 14 L23 12 L29 10Z" fill="#ffdd70" stroke="#dc8b2c"/></g>
+    <g v-else-if="icon==='wake'" stroke="#d67922"><circle cx="20" cy="20" r="10" fill="#ffdb62"/><path v-for="n in 8" :key="n" :transform="'rotate('+45*n+' 20 20)'" d="M20 2 V5"/></g>
+    <g v-else-if="icon==='faces'" stroke="#ab5258" stroke-width="2"><path d="M5 30 Q-1 10 15 6 Q36 -2 37 19 Q38 30 24 36 Q13 38 5 30" fill="#ffaba5"/><path d="M9 19 Q12 13 15 18 M24 16 Q27 10 30 15 M15 24 Q22 29 26 21" stroke-width="2.8"/></g>
+    <path v-else-if="icon==='heart'" fill="#ff7881" stroke="none" d="M20 35 C-16 11 11 -4 20 10 C30 -4 56 11 20 35"/>
+    <path v-else-if="icon==='close'" d="M10 10 L30 30 M30 10 L10 30"/>
+    <g v-else-if="icon==='float'"><path d="M16 31 H7 Q4 31 4 28 V10 Q4 7 7 7 H32 Q35 7 35 10 V16"/><rect x="20" y="20" width="16" height="13" rx="3" fill="currentColor"/></g>
+    <path v-else-if="icon==='pin'" d="M14 6 H29 L26 10 V18 L32 24 H10 L16 18 V10Z M21 24 V35"/>
+    <path v-else-if="icon==='back'" d="M20 8 L8 20 L20 32 M9 20 H33"/>
+    <path v-else-if="icon==='pause'" d="M14 9 V31 M26 9 V31" stroke-width="5"/>
+    <path v-else-if="icon==='resume'" d="M12 8 L32 20 L12 32 Z" fill="currentColor"/>
+    <g v-else-if="icon==='sound'||icon==='mute'"><path d="M5 15 H12 L21 7 V33 L12 25 H5Z"/><path v-if="icon==='sound'" d="M26 14 Q32 20 26 26 M31 9 Q41 20 31 31"/><path v-else d="M27 16 L35 24 M35 16 L27 24"/></g>
+    <g v-else-if="icon==='settings'"><path d="M17 4 H23 L25 9 L29 10 L33 9 L36 15 L32 19 V22 L36 26 L33 31 L28 30 L25 32 L23 36 H17 L15 32 L12 30 L7 31 L4 26 L8 22 V18 L4 14 L7 9 L12 10 L15 8Z"/><circle cx="20" cy="20" r="5.5"/></g>
+    <g v-else-if="icon==='home'"><path d="M5 20 L20 6 L35 20 M10 17 V33 H30 V17 M17 32 V23 H23 V32"/></g>
+    <g v-else-if="icon==='fish'" fill="#ff9257" stroke="none"><path d="M5 20 C9 8 20 6 29 17 L38 11 Q35 20 38 29 L29 23 C18 35 9 30 5 20Z"/><circle cx="13" cy="18" r="2.1" fill="#713627"/><circle cx="25" cy="6" r="3.4" fill="#3ebace"/></g>
+  </svg>
+</template>
