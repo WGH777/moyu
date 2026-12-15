@@ -183,6 +183,36 @@ export function swimJoints(bones: { left:number; right:number; tail:number; dors
 }
 
 export type PartTransform = { x:number; y:number; rotate:number; sx:number; sy:number };
+
+// Project two sides of the fan behind the body. Each keeps its own handedness
+// and folds towards the centre, where the torso fully occludes it. The previous
+// single plane passed through zero width when seen head on. Artwork pivot
+// (962,720), tucked pivot (535,620), units in the original 1311 × 1128 image.
+function tailLobe(amount: number, angle: number, left: boolean): PartTransform {
+  const u = clamp((amount - .1) / .8, 0, 1);
+  const smooth = u * u * (3 - 2 * u);
+  const spread = smooth * (1.32 - .32 * smooth);
+  const stretch = angle * .005;
+  return {
+    x: -427 + (left ? -337 : 427) * spread,
+    y: -100 + (left ? -88 : 100) * spread,
+    rotate: angle + (left ? 15 * spread : 0),
+    sx: (left ? -1 : 1) * (.32 + .68 * spread) * (1 + stretch),
+    sy: (.39 + .61 * spread) * (1 - stretch * .55),
+  };
+}
+
+export function tailProjection(turn: number, angle: number) {
+  // Primary and secondary are drawing slots. At the crossover both display
+  // identical pixels. Keep the wider lobe on the existing flexible canvas.
+  const left = turn > .5;
+  const amount = left ? turn : 1 - turn;
+  return {
+    primary: tailLobe(amount, angle, left),
+    secondary: amount < .9 ? tailLobe(1 - amount, angle, !left) : undefined,
+  };
+}
+
 export function unproject(p: Point, pivot: readonly number[], t: PartTransform) {
   if (Math.abs(t.sx) < .001 || Math.abs(t.sy) < .001) return;
   const x = p.x - t.x - pivot[0], y = p.y - t.y - pivot[1];

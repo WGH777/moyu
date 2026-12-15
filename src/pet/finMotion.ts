@@ -45,7 +45,7 @@ export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: n
   const drawn = new Float32Array(points.length);
   let bent = false;
 
-  return (angle: number, time: number, still: boolean) => {
+  function draw(angle: number, time: number, still: boolean) {
     if (still) {
       trail.clear();
       if (bent) {
@@ -54,7 +54,7 @@ export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: n
         drawn.fill(0);
         bent = false;
       }
-      return;
+      return false;
     }
     trail.push(time, angle);
     // Render adjoining affine segments from the clean texture, never from
@@ -67,7 +67,7 @@ export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: n
     }
     // Subpixel changes accumulate against the last drawn shape. Rotation
     // still runs every frame, including very slow breathing during sleep.
-    if (!dirty) return;
+    if (!dirty) return false;
     drawn.set(points);
     ctx.clearRect(from, 0, reach, height);
     for (let i = 0; i < points.length - 1; i++) {
@@ -78,5 +78,56 @@ export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: n
     }
     ctx.resetTransform();
     bent = true;
-  };
+    return true;
+  }
+
+  // Hit testing undoes exactly the shear of the last *drawn* strip. Using
+  // the newer trail here would move the hit zone during a skipped redraw.
+  function offsetAt(x: number) {
+    if (!bent || x < from || x > to) return 0;
+    const i = Math.min(drawn.length - 2, Math.floor((x - from) / step));
+    const start = from + i * step;
+    const t = (x - start) / Math.min(step, to - start);
+    return drawn[i] + (drawn[i + 1] - drawn[i]) * t;
+  }
+  return { draw, offsetAt };
+}
+
+// During a turn the two lobes share the same painted rays and delayed tip.
+// No second bitmap is needed at rest or in the native window. Keep the
+// allocation through repeated turns in one swim, then release it on docking.
+export function createTailCopy() {
+  let ctx: CanvasRenderingContext2D | undefined;
+  let visible = false;
+  let unavailable = false;
+  function paint(tile: HTMLCanvasElement, source: HTMLCanvasElement, dirty: boolean) {
+    if (unavailable) return false;
+    if (!ctx) {
+      tile.width = source.width;
+      tile.height = source.height;
+      ctx = tile.getContext("2d") ?? undefined;
+      if (!ctx) {
+        // Keep the primary fan. Retry next swim, not every frame.
+        tile.width = tile.height = 0;
+        unavailable = true;
+        return false;
+      }
+      ctx.globalCompositeOperation = "copy";
+    }
+    if (!visible || dirty) ctx.drawImage(source, 0, 0);
+    if (!visible) tile.style.display = "block";
+    visible = true;
+    return true;
+  }
+  function hide(release: boolean) {
+    if (release) unavailable = false;
+    if (!ctx) return;
+    if (visible) ctx.canvas.style.display = "none";
+    visible = false;
+    if (release) {
+      ctx.canvas.width = ctx.canvas.height = 0;
+      ctx = undefined;
+    }
+  }
+  return { paint, hide };
 }

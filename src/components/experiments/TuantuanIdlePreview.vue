@@ -5,8 +5,8 @@ import original from "../../assets/fish/tuantuan-cropped.png";
 
 import { paintCoat } from "../../pet/coats";
 import { createCuddle } from "../../pet/interaction";
-import { swimJoints, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
-import { flexibleFin, finMargin } from "../../pet/finMotion";
+import { swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
+import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
 import { createPerformance, joints, type ActingFace } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
 import { blinkAt, inside } from "../../pet/life";
@@ -28,26 +28,35 @@ const visibleFace = computed(() => {
 // All clip paths, anchors and the comparison image share the original artwork's
 // coordinate system. Only the fin roots overlap, so they stay covered when turning.
 const body = ref<HTMLElement>();
+const secondTail = ref<HTMLCanvasElement>();
+const tailCopy = createTailCopy();
+let secondTransform: PartTransform | undefined;
 const bellLight = ref<SVGSVGElement>();
 const faceLayer = ref<InstanceType<typeof FaceLayer>>();
 const ready = ref(false);
 const artwork = ref<HTMLElement>();
 const reference = ref(false);
+// The source crop ends halfway through the fan. Follow the painted rays at
+// that edge instead of exposing its straight cut when the fish turns.
+const tail = { name: "tail", pivot: [962,720], box: [830,230,481,898],
+  path: "M909 545 Q984 575 1028 400 L1078 240 H1276 V369 C1304 409 1300 477 1267 524 C1300 553 1303 624 1265 677 C1302 713 1306 806 1238 850 L1270 950 V1128 H918 L906 954 L894 926 L896 912 L836 891 Z" } as const;
 const parts = [
-  { name: "tail", pivot: [962,720], box: [830,230,481,898],
-    path: "M1014 407 L1078 240 H1311 V1128 H918 L886 977 L872 928 L836 891 L909 545 Z" },
+  tail,
   { name: "dorsal", pivot: [824,407], box: [490,0,570,610],
-    path: "M546 0 H1052 L1043 422 Q1037 584 920 603 L497 319 Z" },
+    path: "M546 0 H1052 L1035 370 Q989 545 920 603 L497 319 Z" },
   // Keep the painted shoulder behind the cheek. The uncovered edge otherwise
   // opens a gap where the pectoral fins fold in during a long embrace.
   { name: "left", pivot: [204,850], box: [0,690,242,327],
-    path: "M0 694 L185 703 Q221 734 235 828 L224 935 L177 984 L154 1011 H0 Z" },
+    path: "M0 694 L185 703 Q221 734 235 828 L241 995 L175 1009 H0 Z" },
   { name: "right", pivot: [645,935], box: [590,754,320,374],
-    path: "M606 913 Q689 780 823 766 Q852 878 899 949 L897 1128 H641 L622 1056 Q596 986 606 913 Z" },
+    path: "M606 913 Q689 780 823 766 Q852 878 899 949 L897 1128 H625 L593 1050 Q590 981 606 913 Z" },
   { name: "torso", pivot: [540,625], box: [0,0,1020,1128],
-    path: "M0 0 H558 L581 275 C752 286 892 421 947 564 C1027 649 963 719 932 824 Q917 888 876 930 Q814 839 658 909 L618 921 Q614 1005 642 1057 L633 1128 H174 L175 973 Q229 931 222 849 Q118 796 97 710 H0 Z" },
+    path: "M0 0 H558 L581 275 C752 286 892 421 947 564 C988 663 970 746 932 824 Q917 888 876 930 Q814 839 658 909 L618 921 Q614 1005 642 1057 L650 1128 H166 L175 973 Q229 931 222 849 Q118 796 97 710 H0 Z" },
 ] as const;
 type Part = typeof parts[number];
+// Most touches land on the face or torso. Test front to back so those
+// events need no per-fin inverse transforms.
+const hitParts = [...parts].reverse();
 const contact = createCuddle();
 const paths = new Map(parts.map(p => [p.name, new Path2D(p.path)]));
 const transforms = new Map<Part["name"], PartTransform>();
@@ -79,6 +88,7 @@ function assemble(img: HTMLImageElement) {
     ctx.clip(paths.get(part.name)!);
     ctx.drawImage(painted, 0, 0);
     ctx.restore();
+    if (part.name === "tail" && secondTransform && secondTail.value) tailCopy.paint(secondTail.value, ctx.canvas, true);
     if (margin) fins.set(part.name, flexibleFin(ctx, part.pivot[0] - x, part.name === "left" ? -1 : 1, margin));
   }
   if (painted !== img && painted instanceof HTMLCanvasElement) painted.width = painted.height = 0;
@@ -178,6 +188,10 @@ function tick(now: number) {
   schedule();
 }
 
+function tileTransform(tile: HTMLCanvasElement, t: PartTransform) {
+  tile.style.transform = `translate(${100 * t.x / tile.width}%,${100 * t.y / tile.height}%) rotate(${t.rotate}deg) scale(${t.sx},${t.sy})`;
+}
+
 function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number, still = false) {
   const face = visibleFace.value;
   const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating);
@@ -198,24 +212,31 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
     input.lookY += 2.6 * swim.gazeY;
     if (Math.abs(swim.gazeX) + Math.abs(swim.gazeY) > .005) input.settled = false;
   }
-  trunk = swim ? { x:245 * turn, y:-bones.lift, rotate:bones.roll,
+  trunk = !reset ? { x:245 * turn, y:-bones.lift, rotate:bones.roll,
     sx:1 - bones.stretch * .5, sy:1 + bones.stretch } : undefined;
   if (body.value) body.value.style.transform = reset ? "" :
     `translate(${24500 * turn / 1311}%,${-100 * bones.lift / 1128}%) rotate(${bones.roll}deg) scale(${1 - bones.stretch * .5},${1 + bones.stretch})`;
   for (const [name, tile] of tiles) {
     if (name === "torso") continue;
     const angle = bones[name];
-    fins.get(name)?.(angle, clock, reset);
-    const stretch = name === "tail" ? angle * .005 : angle * .003;
-    // The tail passes behind the body as the fish banks. Keep the face
-    // full size and let the dorsal fin follow the rotating tail root.
-    const shift = name === "tail" ? -800 : name === "dorsal" ? -245 : 0;
-    const x = shift * turn, y = (name === "tail" ? -253 : name === "dorsal" ? 102 : 0) * turn;
-    const sx = (1 + stretch) * (name === "tail" ? Math.cos(Math.PI * turn) : 1);
-    const sy = (1 - stretch * .55) * (name === "tail" ? 1 - .31 * Math.sin(Math.PI * turn) : 1);
-    if (swim) transforms.set(name, {x,y,rotate:angle,sx,sy});
-    tile.style.transform = reset ? "" :
-      `translate(${100 * x / tile.width}%,${100 * y / tile.height}%) rotate(${angle}deg) scale(${sx},${sy})`;
+    const dirty = fins.get(name)?.draw(angle, clock, reset);
+    let transform: PartTransform;
+    if (name === "tail") {
+      const { primary, secondary } = tailProjection(turn, angle);
+      transform = primary;
+      secondTransform = undefined;
+      if (secondary && secondTail.value && tailCopy.paint(secondTail.value, tile, !!dirty)) {
+        secondTransform = secondary;
+        tileTransform(secondTail.value, secondary);
+      } else tailCopy.hide(!swim);
+    } else {
+      const stretch = angle * .003;
+      const bank = name === "dorsal" ? turn : 0;
+      transform = { x:-245 * bank, y:102 * bank, rotate:angle, sx:1 + stretch, sy:1 - stretch * .55 };
+    }
+    if (!reset) transforms.set(name, transform);
+    if (reset) tile.style.transform = "";
+    else tileTransform(tile, transform);
   }
   calmTime = face === "normal" && input.settled && input.mood === "relaxed" && blink === 1
     ? calmTime + Math.min(dt, 50) : 0;
@@ -243,17 +264,25 @@ function hit(event: Pick<PointerEvent, "clientX" | "clientY">) {
   const box = artwork.value.getBoundingClientRect();
   const u = (event.clientX - box.left) / box.width;
   const v = (event.clientY - box.top) / box.height;
-  if (!trunk) return inside(mask, u, v) ? {u,v} : undefined;
+  if (reference.value || assembly.value) return inside(mask, u, v) ? {u,v} : undefined;
   // Reuse the artwork mask and clips in their local spaces. A tail that
   // has swung to the other side can be touched at its visible position.
-  const point = unproject({x:u * 1311, y:v * 1128}, [540,625], trunk);
+  const raw = {x:u * 1311, y:v * 1128};
+  const point = trunk ? unproject(raw, [540,625], trunk) : raw;
   const ctx = tiles.get("torso")?.getContext("2d");
   if (!point || !ctx) return;
-  for (const part of parts) {
-    const p = part.name === "torso" ? point : unproject(point, part.pivot, transforms.get(part.name)!);
-    if (p && inside(mask, p.x / 1311, p.y / 1128)
-      && ctx.isPointInPath(paths.get(part.name)!, p.x, p.y)) return {u,v};
+  const imageMask = mask;
+  const covers = (part: Part, transform?: PartTransform) => {
+    const p = transform ? unproject(point, part.pivot, transform) : point;
+    if (!p) return false;
+    const y = p.y - (fins.get(part.name)?.offsetAt(p.x - part.box[0]) ?? 0);
+    return inside(imageMask, p.x / 1311, y / 1128)
+      && ctx.isPointInPath(paths.get(part.name)!, p.x, y);
+  };
+  for (const part of hitParts) {
+    if (covers(part, trunk ? transforms.get(part.name) : undefined)) return {u,v};
   }
+  if (secondTransform && covers(tail, secondTransform)) return {u,v};
 }
 function beginStroke(clientX: number, clientY: number, at: number) {
   const point = hit({clientX, clientY});
@@ -393,6 +422,7 @@ onBeforeUnmount(() => {
       <div ref="artwork" class="artwork">
         <img ref="source" :src="original" :class="{ hidden: ready && !reference }" :draggable="false" alt="" @load="loadMask(source)" />
         <div ref="body" class="rig" :class="{ moving: running }" v-show="ready && !reference" aria-hidden="true">
+          <canvas ref="secondTail" class="other-lobe" width="0" height="0" :style="position(tail)" />
           <canvas v-for="part in parts" :key="part.name"
             :ref="el => { if (el) tiles.set(part.name, el as HTMLCanvasElement); }"
             :width="part.box[2]" :height="part.box[3] + 2 * finMargin[part.name]" :style="position(part)" />
@@ -444,10 +474,11 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .hidden { visibility: hidden; }
-.rig { transform-origin: 41.19% 55.41%; }
+.rig { transform-origin: calc(540 / 1311 * 100%) calc(625 / 1128 * 100%); }
 .bell-light { position:absolute; left:24.26%; top:84.75%; width:8.54%; opacity:0; pointer-events:none; }
 .rig > canvas { position: absolute; }
-.rig.moving, .rig.moving > canvas:nth-child(-n+4) { will-change: transform; }
+.other-lobe { display: none; }
+.rig.moving, .rig.moving > canvas:nth-child(-n+5) { will-change: transform; }
 .companion .artwork { inset: 0; width: 100%; }
 
 .controls {
