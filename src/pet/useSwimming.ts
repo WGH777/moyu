@@ -132,6 +132,9 @@ export function useSwimming(
     }
     swim?.hold(p);
   }
+  function coastToRest() {
+    if (swimming.value && !pen && !trip) swim?.coastToRest();
+  }
   function step(ms: number, held: boolean) {
     if (!swim) return;
     const duration = ms > 1500 ? 50 : Math.max(0,ms);
@@ -163,6 +166,6 @@ export function useSwimming(
   }
   return {
     swimming, sailing, marks, route, ribbon, replayable, replay, toggle, resize, reset,
-    hold, step, dip, steer, finish, cancelInk, position: () => swim?.position() ?? home.value,
+    hold, coastToRest, step, dip, steer, finish, cancelInk, position: () => swim?.position() ?? home.value,
   };
 }

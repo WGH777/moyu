@@ -106,3 +106,38 @@ test("渲染变慢时跳过的画面不拖长哈欠，只输出当前姿势", ()
   assert.ok(Math.abs(sample.clock - 900) < .01);
   assert.ok(Math.abs(nominal.gape - sample.pose.gape) < .1 && sample.pose.gape > 130);
 });
+
+test("找铃铛时先看再低头，鳍展开、铃铛闪一下，眨眼后移开视线，再慢慢收势",()=>{
+  for(const hz of [30,60,90,120,144]) {
+    const actor=createPerformance(), samples=[];
+    for(let i=0;i<=hz*3;i++) {
+      const {pose}=actor.step("inspectBell",i===0?0:1000/hz);
+      samples.push({...pose});
+      assert.ok(Object.values(pose).every(Number.isFinite));
+      for(const key of ["glint","blush","peer"]) assert.ok(pose[key]>=0 && pose[key]<=1);
+    }
+    const at=seconds=>samples[Math.round(hz*seconds)];
+    assert.ok(at(.38).roll>2 && at(.38).gape<15);
+    assert.ok(at(.6).peer>.72 && at(.6).lift>0);
+    assert.ok(at(1).lift< -17 && at(1).fan>8 && at(1).peer>.8);
+    assert.ok(at(1.33).glint>.74 && at(1.33).near>.95);
+    assert.equal(samples.filter((p,i)=>p.glint>.4 && samples[i-1]?.glint<=.4).length,1);
+    assert.ok(at(1.66).glint<.04 && at(1.66).near<.12 && at(1.66).far<.12);
+    assert.ok(at(2.22).glance>12 && at(2.22).blush>.73 && at(2.22).curl>.15);
+    assert.ok(Math.abs(at(3).roll)<.5 && at(3).glint===0 && at(3).peer===0);
+  }
+});
+
+test("铃铛演出随时可以平滑改为轻抚，停表与减少动态时不闪光",()=>{
+  for(const ms of [300,830,1320,1650,2200,2800]) {
+    const track=createPerformance();
+    const before=play(track,"inspectBell",ms);
+    assert.deepEqual(track.step("inspectBell",0).pose,before);
+    assert.deepEqual(track.step("snug",0).pose,before);
+    const after=play(track,"snug",550);
+    assert.ok(after.near<.01 && after.glint<.001 && after.peer<.001);
+    const still=track.step("inspectBell",1300,true).pose;
+    assert.equal(still.glint,0);
+    assert.equal(still.peer,0);
+  }
+});

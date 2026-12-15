@@ -20,7 +20,7 @@ const native = isTauri();
 const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
 const { profile, stored, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
-  quiet, approach, touch, say, express, reward, chime, stroke, toggleSound } = useCompanion(current);
+  quiet, approach, touch, say, express, reward, feed: offerMeal, chime, stroke, toggleSound } = useCompanion(current);
 const { onPointerDown, cancelWindowDrag } = useWindowDrag(tapFish, () => {
   if (!paused.value) say("拖动未成功，请松开鼠标后再试一次");
 });
@@ -54,6 +54,7 @@ const { swimming, sailing, marks, route, replayable } = voyage;
 const wishes = ref(0);
 const circle = ref(false);
 watch(face, next => { if (next !== "kiss") circle.value = false; });
+watch(actingFace, next => { if (next === "inspectBell") voyage.coastToRest(); });
 
 function delight(demo: boolean) {
   if (listening.value || paused.value || playing.value || menu.value) return;
@@ -180,10 +181,7 @@ function cuddle() {
 }
 function feed() {
   if (swimming.value) voyage.hold();
-  const { wait, earned } = reward("meal");
-  if (wait) { say("我吃饱啦，" + wait + " 秒后再喂吧", "smug"); return; }
-  if (bond.value.progress >= earned) say("咔嚓！小鱼粮真香～", "star");
-  chime(760);
+  offerMeal();
 }
 function nap() {
   if (swimming.value) voyage.hold();

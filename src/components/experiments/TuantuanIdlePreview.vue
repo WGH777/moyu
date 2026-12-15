@@ -28,6 +28,7 @@ const visibleFace = computed(() => {
 // All clip paths, anchors and the comparison image share the original artwork's
 // coordinate system. Only the fin roots overlap, so they stay covered when turning.
 const body = ref<HTMLElement>();
+const bellLight = ref<SVGSVGElement>();
 const faceLayer = ref<InstanceType<typeof FaceLayer>>();
 const ready = ref(false);
 const artwork = ref<HTMLElement>();
@@ -142,7 +143,7 @@ function planBlink() {
   host.clearTimeout(blinkTimer);
   if (!props.companion || !running.value || sleeping.value) return;
   blinkTimer = host.setTimeout(() => {
-    blinkStart = animationTime;
+    if (visibleFace.value !== "inspectBell") blinkStart = animationTime;
     schedule();
     planBlink();
   }, 2800 + Math.random() * 3700);
@@ -182,6 +183,13 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
   const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating);
   const bones = joints(pose, phase, input);
   const reset = still || assembly.value;
+  if (bellLight.value) {
+    // Draw over the painted highlight at (318,956), inside the moving rig.
+    // The pose clock handles pause, hiding and interruption for the light.
+    const light = reset ? 0 : pose.glint;
+    bellLight.value.style.opacity = String(light);
+    bellLight.value.style.transform = `translate(-50%,-50%) rotate(${light * 18}deg) scale(${light})`;
+  }
   const swim = !reset && props.navigate?.(dt);
   const turn = swim ? swim.turn : 0;
   if (swim) {
@@ -389,6 +397,10 @@ onBeforeUnmount(() => {
             :ref="el => { if (el) tiles.set(part.name, el as HTMLCanvasElement); }"
             :width="part.box[2]" :height="part.box[3] + 2 * finMargin[part.name]" :style="position(part)" />
           <FaceLayer ref="faceLayer" v-show="!assembly" />
+          <svg v-if="visibleFace === 'inspectBell'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
+            <path fill="#fffdd7" stroke="#ffed89" stroke-width="3" d="M0 -53 Q4 -5 45 0 Q4 5 0 53 Q-4 5 -45 0 Q-4 -5 0 -53Z"/>
+            <circle r="10" fill="white"/>
+          </svg>
           <slot />
         </div>
       </div>
@@ -433,6 +445,7 @@ onBeforeUnmount(() => {
 }
 .hidden { visibility: hidden; }
 .rig { transform-origin: 41.19% 55.41%; }
+.bell-light { position:absolute; left:24.26%; top:84.75%; width:8.54%; opacity:0; pointer-events:none; }
 .rig > canvas { position: absolute; }
 .rig.moving, .rig.moving > canvas:nth-child(-n+4) { will-change: transform; }
 .companion .artwork { inset: 0; width: 100%; }

@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, type ComputedRef } from "vue";
-import { care, growth, idleAt, restore, storageKey, stories, type Face, type Expression } from "./life.ts";
+import { care, growth, idleAt, restore, storageKey, stories, type Face, type IdleFace, type Expression } from "./life.ts";
 import { responsePose, settlingPose } from "./listeningMotion.ts";
 import type { PerformanceCue } from "./listening";
 import type { Moment } from "./bayStories";
@@ -18,7 +18,8 @@ export function useCompanion(current: ComputedRef<Window>) {
     catch { stored.value = false; }
   });
   const bond = computed(() => growth(profile.points));
-  const auto = ref<Face>("normal");
+  const auto = ref<IdleFace>("normal");
+  let freshMeal = false;
   const reaction = ref<Reaction>("relaxed");
   const shown = ref<Face>("normal");
   const resting = ref(false);
@@ -30,7 +31,7 @@ export function useCompanion(current: ComputedRef<Window>) {
   const pref = matchMedia("(prefers-reduced-motion: reduce)");
   const reduced = ref(pref.matches);
   const quiet = computed(() => reduced.value || profile.quiet);
-  const face = computed<Face>(() => resting.value ? "sleep" : shown.value !== "normal" ? shown.value :
+  const face = computed<IdleFace>(() => resting.value ? "sleep" : shown.value !== "normal" ? shown.value :
     reaction.value === "surprised" ? "startled" : auto.value);
   const asleep = computed(() => face.value === "sleep");
   const speech = computed(() => {
@@ -108,6 +109,7 @@ export function useCompanion(current: ComputedRef<Window>) {
   }
   function touch() {
     leave();
+    freshMeal = false;
     lastInput = clock.now();
     settling.value = undefined;
     auto.value = "normal";
@@ -138,6 +140,16 @@ export function useCompanion(current: ComputedRef<Window>) {
     }
     return result;
   }
+  function feed() {
+    if (listening.value || paused.value) return;
+    const { wait, earned } = reward("meal");
+    if (wait) { say("我吃饱啦，" + wait + " 秒后再喂吧", "smug"); return; }
+    if (bond.value.progress >= earned) say("咔嚓！小鱼粮真香～", "star");
+    chime(760);
+    // Arm only after the meal / level-up line has reset the idle clock.
+    // Never reconstruct this cue from the saved meal count or story topic.
+    freshMeal = !quiet.value;
+  }
   function stroke() {
     if (listening.value) return;
     touch();
@@ -165,7 +177,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     if (now >= ends) { shown.value = "normal"; line.value = ""; }
     if (now >= gainEnd) gain.value = 0;
     greet(now);
-    if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput, moment.value);
+    if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput, moment.value, freshMeal);
     else auto.value = "normal";
   }
   function visibility() {
@@ -181,6 +193,12 @@ export function useCompanion(current: ComputedRef<Window>) {
     }
   }
   watch(paused, visibility, { flush: "sync" });
+  watch(quiet, enabled => {
+    if (!enabled) return;
+    leave();
+    freshMeal = false;
+    if (auto.value === "inspectBell") touch();
+  }, { flush: "sync" });
   function preference() { reduced.value = pref.matches; }
   function attach(target: Window) {
     visibility();
@@ -205,5 +223,5 @@ export function useCompanion(current: ComputedRef<Window>) {
     void context?.close().catch(() => {});
   });
   return { profile, stored, bond, face, moment, listening, accompany, actingFace, resting, asleep, paused, gain, meal, speech, reaction, reduced,
-    quiet, approach, touch, say, express, reward, chime, stroke, toggleSound };
+    quiet, approach, touch, say, express, reward, feed, chime, stroke, toggleSound };
 }

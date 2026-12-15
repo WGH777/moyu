@@ -2,6 +2,34 @@
 
 分支 `feature/tuantuan-layered-response` · [草稿 PR #4](https://github.com/WGH777/moyu/pull/4)
 
+## 2026-12-15 · 喂食后的小铃铛
+
+基于 [2c6e050](https://github.com/WGH777/moyu/commit/2c6e0502376392be0a3b827b8707c3d1d2690a9a)。在原有待机时段里增加一段三秒无声动作。沿用原画和表情系统，小铃铛上的高光由组件自行绘制。没有引入外部素材、依赖、网络请求、存档字段或新权限。
+
+### 如何复查
+
+1. 关闭「减少动态」，在喂食冷却结束后点「喂食」。让页面保持可见，指针停在按钮上。记下喂完后的亲密度。
+2. 约 42 秒后看团团的眼神先向下，再看它低头、展开胸鳍。铃铛闪一次，团团眨眼、脸红、移开视线，约第 45 秒回到待机。小动作期间不应有新台词、铃声或亲密度奖励。
+3. 下一次成功喂食后，在低头时轻抚。团团应立即回应，松手后不补演。再单独检查暂停和切后台时能保留剩余时间，开启「减少动态」时不演。
+
+### 验证记录
+
+| 检查 | 结果及边界 |
+| --- | --- |
+| Chrome 本地离线版 | 页面保持前台，按实际时间观察一轮。喂食让亲密度从 5/20 升至 8/20。约 42 秒后页面出现找铃铛动作及高光图层，随后回到普通待机。动作中和结束时都无气泡台词，进度仍为 8/20。 |
+| 分层画面 | 临时检查页使用实际角色组件，按模拟时间取 380、820、1330、1660、2220、2950 毫秒六个姿势。金橘、樱雪、青瓷共 18 个定格，抽查视线、鳍根和高光位置，未见明显错位。定格检查不代表连续播放帧率。 |
+| 自动化 | Linux、Node 24.24.0、pnpm 11.25.0。90 项通过，其中新增 10 项。类型检查、Web 构建和离线单文件构建通过。 |
+| 模拟范围 | 30、60、90、120、144 Hz 下的动作顺序与高光次数，六个时点切入轻抚。另覆盖暂停、隐藏、倾听、小憩、减少动态、喂食冷却、升级、存档写入次数、滑停与恢复、画线和靠岸。 |
+| 待验证 | Windows 10 和 11 原生小窗、实际帧率、资源占用与长时间使用感受。没有运行 Windows CI 或发布试玩版。 |
+
+### 相对 2c6e050 的改动文件
+
+- 进食与待机由 `src/App.vue`、`src/pet/life.ts`、`src/pet/useCompanion.ts` 协作。
+- 眼神、表情与高光在 `src/pet/FaceLayer.vue`、`src/pet/choreography.ts`、`src/components/experiments/TuantuanIdlePreview.vue`。
+- 滑停在 `src/pet/swimming.ts` 和 `src/pet/useSwimming.ts`。
+- 回归用例在 `tests/choreography.test.mjs`、`tests/company.test.mjs`、`tests/swimming.test.mjs`。
+- 使用说明、验收与计划见 `README.md`、`docs/COMPANION_QA.md`、`docs/plans/COMPANION_DIRECTION.md`。
+
 ## 2026-12-15 · 安静待机与游姿
 
 基于 [51b346b](https://github.com/WGH777/moyu/commit/51b346b7843dd6befba20d31a802a493bc7fb1d5)。[后续开发指南](plans/COMPANION_DIRECTION.md)区分当前实现、下阶段方案和需要实机验证的部分。

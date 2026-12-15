@@ -187,7 +187,11 @@ function draw(p: Pose, input: Stroke, blink: number, clock: number, neutral: boo
   c.lineCap = "round";
   c.lineJoin = "round";
   for (let i = 0; i < 2; i++) {
-    eye(c, i, p, input.lookX * 3.5 + p.glance, input.lookY * 3.5, blink * input.lids, clock);
+    // Looking at the bell brings the pupils slightly together. A distant
+    // mouse or swim target should not pull them apart during that glance.
+    const gazeX = input.lookX * 3.5 * (1 - p.peer) + p.glance - eyes[i].side * p.peer * 14;
+    const gazeY = input.lookY * 3.5 * (1 - p.peer) + p.peer * 18;
+    eye(c, i, p, gazeX, gazeY, blink * input.lids, clock);
   }
   mouth(c, p);
   if (p.blush > .001) {

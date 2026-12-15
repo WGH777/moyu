@@ -6,6 +6,7 @@ export type SwimPose = {
 };
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+const approachRate = 8.6;
 export const swimDepth = (w: Water) => w.width < 600 ? .59 : .65;
 export function limits(w: Water, size: number) {
   // Leave space for the rotating fins, surface and dock. Coordinates are
@@ -43,6 +44,12 @@ export function createSwim(w: Water, home: Point) {
     returning = parked = false;
     target = { x:clamp(p.x, -edge.x, edge.x), y:clamp(p.y, -edge.up, edge.down) };
     wait = stay;
+  }
+  function coastToRest() {
+    if (returning || parked || wait > 0) return;
+    // Project the stopping point along the current velocity. With this
+    // distance, vx - k*dx = 0, so speed decays without reversing direction.
+    guide({ x: s.x + vx / approachRate, y: s.y + vy / approachRate });
   }
   function dock() {
     returning = true;
@@ -92,7 +99,7 @@ export function createSwim(w: Water, home: Point) {
     const dx = target.x - s.x, dy = target.y - s.y;
     // Critically damped pursuit. A moving finger changes the goal, never
     // the current velocity. Zoom out to swim and come closer on the way home.
-    const k = drift ? 4.8 : tracing ? 16 : 8.6;
+    const k = drift ? 4.8 : tracing ? 16 : approachRate;
     const decay = Math.exp(-k * dt);
     const ax = vx - k * dx, ay = vy - k * dy;
     s.x = target.x + (ax * dt - dx) * decay;
@@ -142,7 +149,7 @@ export function createSwim(w: Water, home: Point) {
   function arrived() {
     return returning && Math.hypot(s.x - home.x, s.y - home.y) < .3 && s.size > .998 && s.turn < .004;
   }
-  return { guide, dock, hold, step, arrived, resize, position: () => ({ x:s.x, y:s.y }) };
+  return { guide, dock, hold, coastToRest, step, arrived, resize, position: () => ({ x:s.x, y:s.y }) };
 }
 
 // Keep a constant amount of geometry, even for a very long touch. Signed area

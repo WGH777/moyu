@@ -8,6 +8,8 @@ export const faces = {
 } as const;
 export type Expression = keyof typeof faces;
 export type Face = Expression | "normal";
+// An autonomous performance is not a new entry in the expression picker.
+export type IdleFace = Face | "inspectBell";
 export const expressions = Object.keys(faces) as Expression[];
 export const stories: Record<Expression, string> = {
   joy: "嘿嘿，被你逗笑啦！", snug: "再摸一下嘛～", puzzled: "咦？刚才有泡泡吗？", tears: "借我靠一小会儿。",
@@ -33,11 +35,12 @@ const idleGestures: Record<Moment, readonly [Face, Face]> = {
   pet: ["wink", "snug"],
   circle: ["wink", "shy"],
 };
-export function idleAt(ms: number, last: Moment = "shell"): Face {
+export function idleAt(ms: number, last: Moment = "shell", freshMeal = false): IdleFace {
   if (ms >= 92000) return "sleep";
   if (ms >= 89600) return "yawn";
   if (ms >= 81000) return "drowsy";
   if (ms < 42000 || ms >= 45000) return "normal";
+  if (freshMeal && last === "meal") return "inspectBell";
   const gesture = idleGestures[last];
   return gesture[ms < (gesture[0] === "wink" ? 43100 : 43800) ? 0 : 1];
 }

@@ -329,3 +329,36 @@ test("长巡游在 90、144、165 Hz 和不规则帧间隔下，逐秒位置与 
     });
   }
 });
+
+test("巡游中发现铃铛时沿原方向滑停，表演结束后恢复，画线与靠岸优先",()=>{
+  const fish=createSwim(desk,origin);
+  fish.step(1050);
+  const start=fish.position();
+  fish.coastToRest();
+  assert.deepEqual(fish.position(),start);
+  let prev=start, lastSpeed=Infinity;
+  for(let i=0;i<20;i++) {
+    fish.step(50);
+    const p=fish.position();
+    const speed=Math.hypot(p.x-prev.x,p.y-prev.y);
+    assert.ok(p.x>prev.x && p.y<prev.y && speed<lastSpeed);
+    if(i===0) assert.ok(speed>3);
+    prev=p; lastSpeed=speed;
+  }
+  fish.step(1000);
+  fish.step(1000);
+  assert.ok(Math.hypot(fish.position().x-prev.x,fish.position().y-prev.y)<.05);
+  fish.step(1400);
+  assert.ok(Math.hypot(fish.position().x-prev.x,fish.position().y-prev.y)>5);
+  const {v,draw,capture}=rig();
+  v.toggle();v.step(1000,false);
+  draw();
+  const path=v.route.value;
+  v.coastToRest();
+  assert.ok(path && path===v.route.value);
+  assert.equal(capture(),2);
+  v.toggle();
+  v.coastToRest();
+  v.step(1300,false);
+  assert.equal(v.sailing.value,false);
+});

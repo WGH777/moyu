@@ -1,13 +1,13 @@
-import type { Face } from "./life";
+import type { IdleFace } from "./life";
 import type { createLayeredMotion } from "../components/experiments/layeredMotion";
 
-export type ActingFace = Face | "attentive" | "tender" | "still" | "nod" | "embrace";
+export type ActingFace = IdleFace | "attentive" | "tender" | "still" | "nod" | "embrace";
 export type Stroke = ReturnType<ReturnType<typeof createLayeredMotion>["step"]>;
 
 // Artwork units. Positive bend lifts both mouth corners. The two lids can lead
 // independently. Only the changing features need to be specified for each pose.
 const neutral = {
-  far: 1, near: 1, arch: 1, brow: 0, glance: 0, blush: 0,
+  far: 1, near: 1, arch: 1, brow: 0, glance: 0, blush: 0, peer: 0, glint: 0,
   width: 35, gape: 76, bend: 14, pout: 0, star: 0, tears: 0, spiral: 0,
   roll: 0, lift: 0, fan: 0, slow: 0, squash: 0, curl: 0,
 };
@@ -15,6 +15,7 @@ export type Pose = typeof neutral;
 const keys = Object.keys(neutral) as (keyof Pose)[];
 const poses: Record<ActingFace, Partial<Pose>> = {
   normal: {},
+  inspectBell: {},
   attentive: { near:1.02, far:1, roll:-4, width:26, gape:17, bend:7, fan:3, lift:13, slow:.26 },
   nod: { near:1, far:1, roll:-3, width:28, gape:11, bend:6, fan:3, lift:10, slow:.38 },
   tender: { near:.81, far:.84, roll:3, brow:.34, width:40, gape:1, bend:16, blush:.56, slow:.52, lift:8 },
@@ -57,11 +58,42 @@ const fold = [0,0,270,-.54,525,-.25,1060,1,1270,.87,1580,1];
 const lean = [0,0,300,18,1100,-27,1540,-14];
 const lids = [0,.96,285,1.04,830,0];
 const nod = [0, 0, 280, -2, 610, 4, 1000, 0];
+// A single silent scene in the existing three-second idle slot. The eyes
+// notice the bell before the chin dips. A delayed blush survives the blink.
+const proud = [0,0,260,1,420,.95,680,0];
+const peer = [0,0,330,0,560,1,990,.94,1230,.43,1380,.84,1590,0];
+const bow = [0,0,510,0,910,1,1200,.73,1400,.9,1690,0];
+const glint = [0,0,1080,0,1260,1,1490,0];
+const blink = [0,0,1440,0,1550,1,1640,1,1810,0];
+const sheepish = [0,0,1530,0,2010,1,2410,.95,2830,0];
+const lookAside = [0,0,1720,0,1900,15,2250,15,2530,-6,2790,0];
 const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period);
 
 function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
   Object.assign(p, neutral, poses[face]);
   switch (face) {
+    case "inspectBell": {
+      const grin = curve(ms, proud);
+      const dip = curve(ms, bow);
+      const close = curve(ms, blink);
+      const shy = curve(ms, sheepish);
+      p.peer = curve(ms, peer);
+      p.glint = curve(ms, glint);
+      p.glance = 6 * grin + curve(ms, lookAside);
+      p.far = (1 - .35 * grin - .16 * dip - .22 * shy) * (1 - close);
+      p.near = (1 - .29 * grin + .08 * dip - .32 * shy) * (1 - close);
+      p.brow = .76 * dip;
+      p.blush = .16 * grin + .93 * shy;
+      p.width += 10 * grin - 12 * dip + 6 * shy;
+      p.gape *= (1 - .94 * grin) * (1 - .62 * dip) * (1 - shy);
+      p.bend += 12 * grin - 14 * dip + 9 * shy;
+      p.slow = .7 * dip + .22 * shy;
+      p.roll = 5 * grin - 9 * dip + 5 * shy;
+      p.lift = 18 * grin - 27 * dip + 17 * close - 10 * shy;
+      p.fan = 7 * p.peer + 3 * dip - 5 * shy;
+      p.curl = .21 * shy;
+      break;
+    }
     case "embrace": {
       // Reach, close the eyes and tuck both fins. Then keep the hold alive
       // with a small slow breath, without replaying the approach.

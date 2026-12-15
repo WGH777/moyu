@@ -187,3 +187,103 @@ test("靠近停留才搭话，路过、切窗、挂起和减少动态时安静�
   await nextTick();
   assert.deepEqual(writes.map(w=>w[1].points),writes.map(()=>0));
 });
+
+test("一次喂食只在原有的三秒时段演一次铃铛故事，不说话、不加分、不写新存档",async t=>{
+  const {pet,advance,hidden,writes}=mount(t);
+  pet.feed();
+  await nextTick();
+  assert.equal(pet.meal.value,true);
+  assert.equal(pet.moment.value,"meal");
+  assert.equal(pet.profile.points,3);
+  assert.equal(writes.length,1);
+  advance(41999);
+  assert.equal(pet.actingFace.value,"normal");
+  advance(1);
+  assert.equal(pet.actingFace.value,"inspectBell");
+  advance(1300);
+  hidden(true);
+  advance(80000);
+  hidden(false);
+  pet.paused.value=true;
+  advance(80000);
+  pet.paused.value=false;
+  advance(1699);
+  assert.equal(pet.actingFace.value,"inspectBell");
+  assert.equal(pet.speech.value,"");
+  assert.equal(pet.gain.value,0);
+  advance(1);
+  assert.equal(pet.actingFace.value,"normal");
+  advance(47000);
+  assert.equal(pet.asleep.value,true);
+  pet.touch();
+  advance(42600);
+  assert.notEqual(pet.actingFace.value,"inspectBell");
+  await nextTick();
+  assert.equal(writes.length,1);
+  assert.deepEqual(Object.keys(writes[0][1]).sort(),Object.keys(fresh()).sort());
+  assert.equal(pet.profile.points,3);
+});
+
+for(const [action,expected] of [
+  ["轻抚","snug"],["倾听","attentive"],["减少动态","normal"],["主动小憩","sleep"]
+]) {
+  test("铃铛故事可被"+action+"立即打断，恢复后不补演",t=>{
+    const {pet,advance}=mount(t);
+    pet.feed();
+    advance(43200);
+    assert.equal(pet.actingFace.value,"inspectBell");
+    if(action==="轻抚") pet.stroke();
+    if(action==="倾听") pet.accompany("listen");
+    if(action==="减少动态") pet.profile.quiet=true;
+    if(action==="主动小憩"){pet.say("");pet.resting.value=true;}
+    assert.equal(pet.actingFace.value,expected);
+    if(action==="倾听") pet.accompany();
+    if(action==="减少动态") pet.profile.quiet=false;
+    if(action==="主动小憩") pet.touch();
+    advance(250);
+    assert.notEqual(pet.actingFace.value,"inspectBell");
+    advance(42000);
+    assert.notEqual(pet.actingFace.value,"inspectBell");
+  });
+}
+
+test("喂食冷却或减少动态不安排铃铛故事，聊天与暂停时不能误喂",t=>{
+  const {pet,advance}=mount(t);
+  pet.paused.value=true;
+  pet.feed();
+  pet.paused.value=false;
+  pet.accompany("listen");
+  pet.feed();
+  pet.accompany();
+  assert.equal(pet.profile.meals,0);
+  pet.profile.quiet=true;
+  pet.feed();
+  pet.profile.quiet=false;
+  advance(43000);
+  assert.notEqual(pet.actingFace.value,"inspectBell");
+  pet.feed();
+  assert.match(pet.speech.value,/秒后再喂/);
+  advance(43000);
+  assert.notEqual(pet.actingFace.value,"inspectBell");
+  assert.equal(pet.profile.meals,1);
+});
+
+test("喂食升级保留升级台词，没演完被打断时不影响下一次真正进食",t=>{
+  const {pet,advance}=mount(t);
+  let now=1000000;
+  t.mock.method(Date,"now",()=>now);
+  pet.profile.points=19;
+  pet.feed();
+  assert.match(pet.speech.value,/升级/);
+  advance(42100);
+  assert.equal(pet.actingFace.value,"inspectBell");
+  pet.touch();
+  advance(500);
+  assert.equal(pet.actingFace.value,"normal");
+  now+=61000;
+  pet.feed();
+  advance(42100);
+  assert.equal(pet.actingFace.value,"inspectBell");
+  assert.equal(pet.profile.meals,2);
+  assert.equal(pet.profile.points,25);
+});
