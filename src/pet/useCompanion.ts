@@ -1,6 +1,9 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, type ComputedRef } from "vue";
-import { care, growth, idleAt, restore, storageKey, stories, type Face, type Expression } from "./life";
-import { createPlayClock } from "./interaction";
+import { care, growth, idleAt, restore, storageKey, stories, type Face, type Expression } from "./life.ts";
+import { responsePose, settlingPose } from "./listeningMotion.ts";
+import type { Action } from "./listening";
+import type { Moment } from "./bayStories";
+import { createPlayClock } from "./interaction.ts";
 import type { Reaction } from "../components/experiments/layeredMotion";
 
 export function useCompanion(current: ComputedRef<Window>) {
@@ -19,6 +22,8 @@ export function useCompanion(current: ComputedRef<Window>) {
   const reaction = ref<Reaction>("relaxed");
   const shown = ref<Face>("normal");
   const resting = ref(false);
+  const moment = ref<Moment>("shell");
+  const settling = ref<ReturnType<typeof settlingPose>>();
   const paused = ref(false);
   const gain = ref(0);
   const line = ref("今天也要好好摸鱼呀～");
@@ -29,6 +34,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     reaction.value === "surprised" ? "startled" : auto.value);
   const asleep = computed(() => face.value === "sleep");
   const speech = computed(() => {
+    if (settling.value) return "";
     if (resting.value) return stories.sleep;
     if (line.value) return line.value;
     if (reaction.value === "content") return "嗯～就是这里！";
@@ -36,6 +42,23 @@ export function useCompanion(current: ComputedRef<Window>) {
     return "";
   });
   const clock = createPlayClock();
+  const company = ref<Action>();
+  const reactionAge = ref(0);
+  const listening = computed(() => !!company.value);
+  const actingFace = computed(() => company.value
+    ? responsePose(company.value,reactionAge.value,quiet.value) : settling.value ?? face.value);
+  let reactedAt = 0;
+  function accompany(action?:Action) {
+    touch();
+    shown.value = "normal";
+    line.value = "";
+    meal.value = false;
+    gain.value = 0;
+    company.value = action;
+    if (!action) settling.value = settlingPose(0);
+    reactionAge.value = 0;
+    reactedAt = clock.now();
+  }
   const meal = ref(false);
   let mealEnd = 0;
   let lastInput = clock.now();
@@ -66,6 +89,7 @@ export function useCompanion(current: ComputedRef<Window>) {
   }
   function touch() {
     lastInput = clock.now();
+    settling.value = undefined;
     auto.value = "normal";
     if (resting.value) resting.value = false;
   }
@@ -82,6 +106,7 @@ export function useCompanion(current: ComputedRef<Window>) {
   function reward(kind: "pet" | "meal" | "play") {
     const previous = bond.value.level;
     const result = care(profile, kind, Date.now());
+    if (kind==="pet" || result.earned) moment.value = kind==="play" ? "bubbles" : kind;
     if (result.earned) {
       if (kind === "meal") {
         meal.value = true;
@@ -94,6 +119,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     return result;
   }
   function stroke() {
+    if (listening.value) return;
     touch();
     if (shown.value === "normal") say("嗯～就是这里！", "snug", 950);
     const { earned } = reward("pet");
@@ -107,6 +133,14 @@ export function useCompanion(current: ComputedRef<Window>) {
   function advance() {
     if (current.value.document.hidden || paused.value) return;
     const now = clock.now();
+    if (listening.value) {
+      reactionAge.value = Math.min(5400, now-reactedAt);
+      return;
+    }
+    if (settling.value) {
+      settling.value = settlingPose(now-reactedAt);
+      if (settling.value) return;
+    }
     if (now >= mealEnd) meal.value = false;
     if (now >= ends) { shown.value = "normal"; line.value = ""; }
     if (now >= gainEnd) gain.value = 0;
@@ -145,6 +179,6 @@ export function useCompanion(current: ComputedRef<Window>) {
     pref.removeEventListener("change", preference);
     void context?.close().catch(() => {});
   });
-  return { profile, stored, bond, face, resting, asleep, paused, gain, meal, speech, reaction, reduced,
+  return { profile, stored, bond, face, moment, listening, accompany, actingFace, resting, asleep, paused, gain, meal, speech, reaction, reduced,
     quiet, touch, say, express, reward, chime, stroke, toggleSound };
 }

@@ -3,17 +3,19 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createLayeredMotion, type Reaction } from "./layeredMotion";
 import original from "../../assets/fish/tuantuan-cropped.png";
 
+import { paintCoat } from "../../pet/coats";
 import { createCuddle } from "../../pet/interaction";
 import { swimJoints, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
 import { flexibleFin, finMargin } from "../../pet/finMotion";
-import { createPerformance, joints } from "../../pet/choreography";
+import { createPerformance, joints, type ActingFace } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
-import { blinkAt, inside, type Face } from "../../pet/life";
+import { blinkAt, inside } from "../../pet/life";
 
 const props = withDefaults(defineProps<{
+  coat?: number;
   navigate?: (ms: number) => SwimPose | undefined;
-  screen?: Window; companion?: boolean; face?: Face; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
-}>(), { face: "normal", name: "团团" });
+  screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
+}>(), { coat:0, face: "normal", name: "团团" });
 const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; delight: []; unavailable: [] }>();
 const sleeping = computed(() => props.face === "sleep");
 const visibleFace = computed(() => {
@@ -62,18 +64,22 @@ function position(part: Part) {
 
 // Preserve the original anchors and leave transparent space for flexible tips.
 function assemble(img: HTMLImageElement) {
+  const painted = paintCoat(img,props.coat);
   for (const part of parts) {
     const [x, y] = part.box;
     const ctx = tiles.get(part.name)?.getContext("2d");
     if (!ctx) throw new Error("无法装配鱼鳍");
+    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
     ctx.save();
     const margin = finMargin[part.name];
     ctx.translate(-x, margin - y);
     ctx.clip(paths.get(part.name)!);
-    ctx.drawImage(img, 0, 0);
+    ctx.drawImage(painted, 0, 0);
     ctx.restore();
     if (margin) fins.set(part.name, flexibleFin(ctx, part.pivot[0] - x, part.name === "left" ? -1 : 1, margin));
   }
+  if (painted !== img && painted instanceof HTMLCanvasElement) painted.width = painted.height = 0;
+  if (ready.value) return;
   if (!faceLayer.value) throw new Error("无法装配面部");
   faceLayer.value.init(img);
   ready.value = true;
@@ -348,6 +354,9 @@ watch(visibleFace, () => {
 });
 
 const source = ref<HTMLImageElement>();
+watch(() => props.coat, () => {
+  if (source.value && ready.value) assemble(source.value);
+});
 onMounted(() => {
   media = window.matchMedia("(prefers-reduced-motion: reduce)");
   syncPreference();

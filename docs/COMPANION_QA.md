@@ -1,6 +1,31 @@
 # 团团的海湾 · 集中验收
 
-分支 `feature/tuantuan-layered-response` · 2026-12-14 · [PR #4](https://github.com/WGH777/moyu/pull/4)
+分支 `feature/tuantuan-layered-response` · [草稿 PR #4](https://github.com/WGH777/moyu/pull/4)
+
+## 2026-12-15 · 本地陪伴、游泳和配色
+
+基于 [b408902](https://github.com/WGH777/moyu/commit/b408902527b991333882e00c08796db8b364b1d2)。[游泳和长抚摸](https://github.com/WGH777/moyu/commit/c530f9b2fcdfac7573889ca5445cd0efa26a0ee4) 独立提交。本节记录开发检查，未发布新体验版。此前的实测记录仅适用于各自版本。
+
+| 检查 | 结果和范围 |
+| --- | --- |
+| Linux、Node 24.24.0、pnpm 11.25.0 | 61 项测试通过，原有 32 项，新增 29 项。类型检查、Vite 标准构建、离线单文件构建通过。 |
+| 对话规则和动作 | 覆盖情绪转折、否定、情境和偏好、纠正、静默、明显危险表达的优先级、5 个故事与 10 个结局、点头、减少动态及结束后的 24 秒。用例通过无法推算真实用户的识别准确率。 |
+| 存档隔离 | 在测试宿主中挂载 Vue，观察实际写入调用。倾听、静默、退出未写入存档或奖励。随后喂食只写回原有字段。模拟暂停和隐藏后恢复，静默时间未被扣除，轻抚可立即接管。 |
+| 动作和配色 | 模拟 30、60、120 Hz 输入、转向、命中、画圈、长路径压缩、重播与中断、长抚摸和颜色映射。未测实际设备帧率。 |
+| Chrome 本地 HTTP | 390×824、320×620、340×390 三种布局，包含标准构建和单文件。切换两种新配色，复查窄屏名称不换行。喂食后问候触发鱼粮故事，空闲触发海螺故事。选结局后能继续输入。 |
+| Chrome 对话 | 改回第一版 → 吐槽 → 想哭时切到安慰。另测只听、改选吐槽、纠正猜测、还是难受、好些了、安静陪伴与恢复。结束后重开无上次回复。聊天中亲密度保持不变。 |
+| 待验证 | Windows 原生窗口、拖动与输入焦点、实体触屏与中文输入法、软键盘、长时间 CPU 和内存、电量、实际帧率及不同显示缩放。当前 Linux 环境没有 Windows 编译工具链。未启动 Windows CI。 |
+
+### 本轮改动文件
+
+- 页面与交互涉及 `index.html`、`src/App.vue`、`src/pet/Glyph.vue`、`src/pet/shore.css`、`src/pet/interaction.ts`、`src/pet/useCompanion.ts`。
+- 表情与外观涉及 `src/components/experiments/TuantuanIdlePreview.vue`、`src/components/experiments/layeredMotion.ts`、`src/pet/choreography.ts`、`src/pet/coats.ts`。
+- 倾听与故事涉及 `src/pet/ListeningPanel.vue`、`src/pet/listening.ts`、`src/pet/listeningWords.ts`、`src/pet/listeningMotion.ts`、`src/pet/bayStories.ts`。
+- 游泳涉及 `src/pet/Pearls.vue`、`src/pet/swimming.ts`、`src/pet/useSwimming.ts`、`src/pet/swimTrail.ts`。
+- 测试涉及 `tests/listening.test.mjs`、`tests/company.test.mjs`、`tests/bayStories.test.mjs`、`tests/coats.test.mjs`、`tests/swimming.test.mjs`。
+- 记录涉及 `README.md`、`docs/COMPANION_QA.md`、`docs/security/reviews/tuantuan-companion.md`、`docs/plans/COMPANION_DIRECTION.md`。
+
+## 2026-12-14 · 此前的开发检查
 
 本轮在鱼鳍修复提交 `8ca2f921c42d5818456415bb2fc81418e4bbe218` 上开发。原网页入口保留在开发模式的 `?lab`。以下为开发检查，用户总验收待进行。
 

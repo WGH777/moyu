@@ -1,6 +1,7 @@
 import type { Face } from "./life";
 import type { createLayeredMotion } from "../components/experiments/layeredMotion";
 
+export type ActingFace = Face | "attentive" | "tender" | "still" | "nod";
 export type Stroke = ReturnType<ReturnType<typeof createLayeredMotion>["step"]>;
 
 // Artwork units. Positive bend lifts both mouth corners. The two lids can lead
@@ -12,8 +13,12 @@ const neutral = {
 };
 export type Pose = typeof neutral;
 const keys = Object.keys(neutral) as (keyof Pose)[];
-const poses: Record<Face, Partial<Pose>> = {
+const poses: Record<ActingFace, Partial<Pose>> = {
   normal: {},
+  attentive: { near:1.02, far:1, roll:-4, width:26, gape:17, bend:7, fan:3, lift:13, slow:.26 },
+  nod: { near:1, far:1, roll:-3, width:28, gape:11, bend:6, fan:3, lift:10, slow:.38 },
+  tender: { near:.81, far:.84, roll:3, brow:.34, width:40, gape:1, bend:16, blush:.56, slow:.52, lift:8 },
+  still: { near:.67, far:.71, roll:-2, width:33, gape:0, bend:12, blush:.24, slow:.84, fan:-2 },
   joy: { far: 0, near: 0, arch: -1, width: 60, gape: 101, bend: 29, blush: .84, roll: 3, fan: 4 },
   snug: { far: 0, near: 0, width: 47, gape: 0, bend: 31, blush: .72, roll: 4, lift: 19 },
   puzzled: { far: .84, near: 1.06, brow: .9, width: 24, gape: 49, bend: 0, roll: -7, lift: 8 },
@@ -50,9 +55,30 @@ const bounce = [0, 0, 120, -25, 340, 55, 620, -9, 840, 27, 1170, 0];
 const nod = [0, 0, 280, -2, 610, 4, 1000, 0];
 const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period);
 
-function direct(p: Pose, face: Face, ms: number, from: Face) {
+function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
   Object.assign(p, neutral, poses[face]);
   switch (face) {
+    case "nod": {
+      const dip = curve(ms,[0,0,285,1,560,0,725,.38,960,0]);
+      p.lift -= 40* dip; p.roll += 5*dip; p.fan += 4*dip;
+      p.near -= .64*dip; p.far -= .56*dip;
+      break;
+    }
+    case "attentive":
+      p.roll += curve(ms, [0,0,360,-3,920,2,1500,0]);
+      p.lift += curve(ms,[0,0,360,19,660,-9,990,9,1540,0]);
+      p.glance = 5 * wave(ms, 6200);
+      break;
+    case "tender": {
+      const bow = curve(ms,[0,0,360,1,740,.2,1100,.82,1600,0]);
+      p.near -= bow*.38; p.far -= bow*.35;
+      p.fan += 8*bow; p.lift -= 28*bow;
+      break;
+    }
+    case "still":
+      p.far = p.near = .64 + .1*wave(ms,5000);
+      p.lift = 6*wave(ms,5000);
+      break;
     case "sleep":
       if (from === "yawn" || ms >= 1580) break;
       // Droop 480, yawn 650, close 450, then settle into slow breathing.
@@ -117,11 +143,11 @@ function direct(p: Pose, face: Face, ms: number, from: Face) {
 
 export function createPerformance() {
   const pose = { ...neutral }, target = { ...neutral }, speed = { ...neutral };
-  let current: Face = "normal", from: Face = current;
+  let current: ActingFace = "normal", from: ActingFace = current;
   let elapsed = 0, phase = 0, clock = 0, eatingMs = 0;
   for (const key of keys) speed[key] = 0;
 
-  function integrate(face: Face, dt: number, still: boolean, eating: boolean) {
+  function integrate(face: ActingFace, dt: number, still: boolean, eating: boolean) {
     elapsed += dt;
     clock += dt;
     if (still) Object.assign(target, neutral, poses[face]);
@@ -158,7 +184,7 @@ export function createPerformance() {
     phase += dt * (1 - .65 * pose.slow);
   }
 
-  function step(face: Face, delta: number, still = false, eating = false) {
+  function step(face: ActingFace, delta: number, still = false, eating = false) {
     if (face !== current) { from = current; current = face; elapsed = 0; }
     // Keep gesture duration on a slow display. Substeps only advance the rig,
     // never redraw skipped frames. Discard long stalls after suspension.

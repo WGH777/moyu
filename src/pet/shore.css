@@ -32,8 +32,6 @@ button:active:enabled {transform:scale(.94)}
 .swimmer.dragging {cursor:grabbing}
 .playing .swimmer {transition:transform .5s cubic-bezier(.18,.85,.34,1)}
 .drift {width:100%;height:100%;animation:drift 7.7s ease-in-out infinite}
-.coat1 .drift {filter:hue-rotate(322deg)}
-.coat2 .drift {filter:hue-rotate(204deg)}
 .words {position:absolute;top:max(6px,calc(52% + var(--offset,0px) - min(22vw,23vh,245px) * var(--size) - 62px));left:50%;transform:translateX(-50%);font-weight:650;font-size:clamp(14px,1.35vw,18px);border-radius:30px;padding:12px 23px;white-space:nowrap;pointer-events:none;color:#24566c;animation:hello .38s ease-out}
 .words:after {content:"";position:absolute;bottom:-10px;left:48%;border:5px solid transparent;border-left-width:10px;border-right-width:10px;border-top:10px solid var(--paper);border-bottom:0}
 .reward,.snore {position:absolute;right:7%;top:12%;font:bold 18px system-ui;pointer-events:none}
@@ -111,7 +109,7 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
 .mini .words {top:6px}.mini footer{padding-bottom:9px}
 .native .top,.native footer {opacity:0;transition:opacity .2s}
 .native:hover .top,.native:hover footer,.native:has(:focus-visible) .top,.native:has(:focus-visible) footer,.native.playing footer {opacity:1}
-.native .water {background:transparent}.native .drift {filter:none}.native .coat1 .drift{filter:hue-rotate(322deg)}.native .coat2 .drift{filter:hue-rotate(204deg)}
+.native .water {background:transparent}
 .paused *,.quiet * {animation-play-state:paused!important}
 .quiet * {animation:none!important;transition:none!important}
 .quiet .crumbs {display:none}
@@ -155,3 +153,26 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
 @media(min-width:810px){.replay{top:16px;left:calc(50% + min(24vw,308px) + 44px)}}
 @media(max-height:550px){.replay{top:8px;left:calc(50% + 200px);padding:6px 10px}}
 @media(max-height:550px) and (max-width:640px){.replay{left:auto;right:12px;top:-45px}}
+
+.tools .talk{width:auto;border-radius:28px;padding:0 16px;gap:7px;color:#1d686c;font-size:16px;font-weight:700}
+.listening .identity{opacity:1}
+.listening .water{container-type:size}
+.listening .swimmer{width:min(48cqw,103cqh,380px);top:50%;cursor:default}
+.listening .company{padding-bottom:max(15px,env(safe-area-inset-bottom))}
+.native.listening .company,.native.listening .top{opacity:1}
+.native.listening .swimmer{cursor:grab}
+@media(max-width:740px){.tools .talk{font-size:14px;gap:3px;padding:0 10px}.listening .swimmer{width:min(67cqw,105cqh,320px)}}
+@media(max-width:415px){.top:has(.tools button:nth-child(5)) .badge{display:none}}
+@media(max-width:368px){.top .badge{display:none}.tools .talk{padding:0 7px}.tools{gap:3px}}
+@media(max-width:330px){.top:has(.tools button:nth-child(5)) .talk span{display:none}}
+.mini .tools .talk{padding:0;width:30px}.mini .talk span{display:none}
+.mini .identity{min-width:0;overflow:hidden}.mini .tools {flex-shrink:0}
+.mini .nameplate {min-width:0}.mini .meter .track{min-width:16px}
+@media(max-height:510px){.listening .company{padding-bottom:7px}.listening .swimmer{width:min(60cqw,98cqh)}}
+.coat i{width:18px;height:18px;flex-shrink:0;border-radius:50%;box-shadow:inset 0 0 0 1.5px #ffffffbf,0 1px 3px #0c455a33}
+.coat{white-space:nowrap}
+@media(max-width:365px){
+  dialog section{padding-inline:14px}
+  .row b,.row label{width:56px}
+  .row{gap:5px}.coat{gap:2px}.coat i{width:12px;height:12px}
+}
