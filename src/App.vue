@@ -37,6 +37,7 @@ const spot = ref({ x: 0, y: 0 });
 const bubble = ref({ x: 25, y: 25 });
 const menu = ref<"settings" | "faces" | "">("");
 const dragging = ref(false);
+const panel = ref<InstanceType<typeof ListeningPanel>>();
 const talkButton = ref<HTMLButtonElement>();
 const maskError = ref(false);
 const shells = ["晨光", "晚霞", "月夜"];
@@ -262,9 +263,9 @@ function saveName() {
   editing.value = profile.name;
 }
 function key(e: KeyboardEvent) {
-  if (e.isComposing || menu.value || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.defaultPrevented || e.isComposing || e.keyCode===229 || menu.value || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === "Escape") {
-    if (listening.value) finishTalking();
+    if (listening.value) panel.value?.escape(e);
     else if (playing.value && !paused.value) play();
     else if (swimming.value && !paused.value) swim();
     else if (popup.value) leave();
@@ -371,7 +372,7 @@ onBeforeUnmount(() => {
       <button v-if="playing" :disabled="paused" class="bubble" :style="{ left:bubble.x+'%', top:bubble.y+'%' }" aria-label="戳泡泡" @click="pop"></button>
     </div>
     <footer v-if="listening" class="company">
-      <ListeningPanel :name="profile.name" :paused="paused" :moment="moment" @act="accompany" @close="finishTalking"/>
+      <ListeningPanel ref="panel" :host="current" :name="profile.name" :paused="paused" :moment="moment" @act="accompany" @close="finishTalking"/>
     </footer>
     <footer v-else>
       <button v-if="swimming" class="replay" :disabled="paused || meal" @click="replay">
@@ -409,7 +410,7 @@ onBeforeUnmount(() => {
           <div class="row"><b>减少动态</b><button class="chip" :disabled="reduced" :aria-pressed="quiet" @click="profile.quiet=!profile.quiet">{{ reduced?'跟随系统':quiet?'已开启':'已关闭' }}</button></div>
           <p>{{ native ? '鼠标轻扫抚摸，按住鱼身拖动窗口。图钉可切换置顶。' : '鼠标移过或手指轻划来抚摸。按住鱼身拖动，手机上请先长按半秒。' }}每分钟可喂食一次。{{ quiet ? '减少动态时暂停游泳和气泡特效。' : '连续轻抚三秒还有小惊喜。' }}</p>
           <p v-if="openWater">点「游泳」后，在空白水面按住滑动来带路。画一个圈，看看团团会回送什么。点「靠岸」就回到原位。</p>
-          <p>「说说」用本地规则回应你主动输入的文字，可能猜错。点猜测的心情可以纠正。结束后清空本次对话，不写入存档。</p>
+          <p>「说说」用本地规则回应你主动输入的文字，可能猜错。点猜测的心情可以纠正。切换窗口或按 Esc 会收起对话。点「继续聊」才会显示内容。「结束」清空本次对话和草稿。</p>
           <p v-if="!stored" role="alert">当前无法保存，下次打开可能丢失进度。</p>
           <div class="row"><button v-if="!native" class="chip" @click="recenter();close()">回到中央</button><button class="done" @click="saveName();close()">完成</button></div>
         </template>

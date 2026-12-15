@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from "vue";
 import { listen, feelings, modes, type Action, type Answer, type Feeling, type Input, type Mode } from "./listening";
 import { asksForStory, storyFor, type Moment } from "./bayStories";
+import { useConversationPrivacy } from "./useConversationPrivacy";
 import Glyph from "./Glyph.vue";
 
-const props = defineProps<{ name:string; paused:boolean; moment:Moment }>();
+const props = defineProps<{ name:string; paused:boolean; moment:Moment; host:Window }>();
 const emit = defineEmits<{ act:[action:Action]; close:[] }>();
 const mode = ref<Mode>("auto");
 const field = ref<HTMLTextAreaElement>();
@@ -17,7 +18,20 @@ const hush = computed(()=>thought.value?.action==="hush");
 const safety = computed(()=>thought.value?.action==="safety");
 const low = computed(()=>!!thought.value && !["unsure","glad","lighter"].includes(thought.value.feeling));
 const prompt = computed(()=>["今天过得怎么样？","有什么想说的，我听着。","我准备好给你打气啦。","遇到什么离谱事了？"][Object.keys(modes).indexOf(mode.value)]);
-const composing = ref(false);
+const { covered, composing, cover, reveal, escape, key } =
+  useConversationPrivacy(toRef(props,"host"),()=>emit("act","hush"));
+defineExpose({ escape });
+watch(()=>props.paused,()=>{ composing.value=false; });
+function focusField() {
+  if (!covered.value && !props.paused && props.host.document.hasFocus())
+    field.value?.focus({preventScroll:true});
+}
+function resumePanel() {
+  if (props.paused || !reveal()) return;
+  // Do not replay an earlier joke or celebration on return.
+  emit("act",hush.value ? "hush" : safety.value ? "safety" : "listen");
+  void nextTick(focusField);
+}
 function tell() {
   answer.value = undefined;
   mode.value = "auto";
@@ -45,22 +59,16 @@ function respond(input:Input) {
   if (!reply) return;
   tale.value = undefined;
   ending.value = "";
-  if (input.type==="say" || input.type==="quiet") draft.value = "";
+  if (input.type==="say") draft.value = "";
   answer.value = reply;
   mode.value = reply.thought.mode;
   emit("act",reply.thought.action);
-  if (input.type==="resume" || input.type==="say") void nextTick(()=>field.value?.focus({preventScroll:true}));
+  if (input.type==="resume" || input.type==="say") void nextTick(focusField);
 }
 function send() {
-  if (composing.value || !draft.value.trim() || safety.value || hush.value) return;
+  if (props.paused || covered.value || composing.value || !draft.value.trim() || safety.value || hush.value) return;
   if (asksForStory(draft.value)) tell();
   else respond({type:"say",text:draft.value});
-}
-function key(e:KeyboardEvent) {
-  if (e.isComposing || composing.value || e.keyCode===229) {e.stopPropagation();return;}
-  if (e.key==="Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
-    e.preventDefault(); send();
-  }
 }
 function correct(event:Event) {
   respond({type:"correct",feeling:(event.target as HTMLSelectElement).value as Feeling});
@@ -70,7 +78,7 @@ function close() {
   answer.value=undefined;
   emit("close");
 }
-onMounted(()=>field.value?.focus({preventScroll:true}));
+onMounted(focusField);
 onBeforeUnmount(()=>{draft.value="";answer.value=undefined;});
 </script>
 
@@ -78,10 +86,12 @@ onBeforeUnmount(()=>{draft.value="";answer.value=undefined;});
   <section class="listen" :class="{hush}" aria-label="说说心里话" data-no-window-drag>
     <div class="bar">
       <b><Glyph icon="talk"/>{{ name }}</b>
-      <small>{{ hush ? '安静陪伴中' : '本地回应 · 不存原话' }}</small>
+      <small>{{ covered ? '对话已收起' : hush ? '安静陪伴中' : '本地回应 · 不存档' }}</small>
+      <button v-if="!covered" class="fold" title="收起对话，保留草稿" @click="cover">收起</button>
       <button class="finish" @click="close" title="结束并清空这次对话">结束</button>
     </div>
-    <fieldset v-if="!paused" :disabled="paused">
+    <button v-if="covered && !paused" class="again" @click="resumePanel">继续聊</button>
+    <fieldset v-else-if="!paused">
       <button v-if="hush" class="again" @click="respond({type:'resume'})">我想说话了</button>
       <template v-else>
         <p class="reply" role="status" aria-live="polite" aria-atomic="true">{{ ending || tale?.opener || answer?.words || prompt }}</p>
@@ -111,7 +121,7 @@ onBeforeUnmount(()=>{draft.value="";answer.value=undefined;});
           <form @submit.prevent="send" autocomplete="off">
             <textarea ref="field" v-model="draft" aria-label="想说的话" :placeholder="answer?'接着说，我在听…':'今天有件事想告诉你…'"
               maxlength="500" rows="2" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"
-              @compositionstart="composing=true" @compositionend="composing=false" @keydown="key"></textarea>
+              @compositionstart="composing=true" @compositionend="composing=false" @blur="composing=false" @keydown="key($event,send)"></textarea>
             <button type="submit" :disabled="!draft.trim()" :aria-label="'说给'+name+'听'">说给你听</button>
           </form>
         </template>
@@ -127,8 +137,8 @@ onBeforeUnmount(()=>{draft.value="";answer.value=undefined;});
 .bar,.bar b,.feedback,.modes,form {display:flex;align-items:center;gap:8px}
 .bar b {font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .bar b svg{flex-shrink:0;color:#13877f}
-.bar small {font-size:13px;color:#496a74;flex-shrink:0}
-.finish {margin-left:auto;font-size:14px;color:#196567;background:#e6f5f1;border-radius:13px;font-weight:700;min-width:52px;min-height:32px}
+.bar small {font-size:13px;color:#496a74;flex-shrink:0;margin-right:auto}
+.fold,.finish {font-size:14px;color:#196567;background:#e6f5f1;border-radius:13px;font-weight:700;min-width:52px;min-height:32px}
 fieldset {padding:0;border:0;margin:0;min-width:0}
 .reply {font-size:16px;line-height:1.6;font-weight:550;margin:9px 0 12px;overflow-wrap:anywhere;color:#184456;}
 .modes {display:flex;gap:5px}
@@ -155,11 +165,14 @@ form button {min-height:48px;padding:0 15px;border-radius:16px;font-size:15px;fo
   .reply{line-height:1.45;margin:8px 0}
   form button{padding:0 9px;font-size:14px}
 }
+@media(max-width:368px) {
+  .bar b svg{display:none}.bar{gap:4px}.fold,.finish{min-width:42px}
+}
 @media(max-height:510px) {
   .listen {padding:8px 10px;box-shadow:0 3px 0 #95dcca}
   .reply{font-size:14px;margin:5px 0}
   .bar b{font-size:14px}.bar b svg{width:18px;height:18px}
-  .finish,.modes button,.feedback label,.feedback button{min-height:28px;font-size:13px}
+  .fold,.finish,.modes button,.feedback label,.feedback button{min-height:28px;font-size:13px}
   .feedback{margin-bottom:4px}form{margin-top:6px}
   textarea {height:40px;padding:7px}form button{min-height:38px}
 }
