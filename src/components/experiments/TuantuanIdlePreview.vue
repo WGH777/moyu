@@ -16,7 +16,7 @@ const props = withDefaults(defineProps<{
   navigate?: (ms: number) => SwimPose | undefined;
   screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
 }>(), { coat:0, face: "normal", name: "团团" });
-const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; delight: []; unavailable: [] }>();
+const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; approach: [near: boolean]; delight: []; unavailable: [] }>();
 const sleeping = computed(() => props.face === "sleep");
 const visibleFace = computed(() => {
   if (props.face !== "normal") return props.face;
@@ -260,7 +260,9 @@ function notice(event: PointerEvent) {
   const box = artwork.value.getBoundingClientRect();
   const dx = (event.clientX - box.left) / box.width - .5;
   const dy = (event.clientY - box.top) / box.height - .5;
-  const focus = Math.max(0, Math.min(1, 2 - Math.hypot(dx, dy)));
+  const distance = Math.hypot(dx, dy);
+  if (props.companion) emit("approach", distance < .6);
+  const focus = Math.max(0, Math.min(1, 2 - distance));
   lastGaze = performance.now();
   motion.glance(2 * dx * focus, 2 * dy * focus);
 }

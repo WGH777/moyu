@@ -240,3 +240,92 @@ test("长笔迹采样有上限，压缩后仍保留端点，已游进度和坐�
   assert.deepEqual(p.points()[0],origin);
   assert.deepEqual(p.points().at(-1),last);
 });
+
+test("自主巡游先摆尾再滑行，收尾后仍向前，随后减速，不用双鳍急刹",()=>{
+  const a=createSwim(desk,origin);
+  const push={...a.step(500)};
+  const relax={...a.step(600)};
+  const glide={...a.step(400)};
+  const slow={...a.step(400)};
+  assert.ok(push.drive>.4 && glide.drive<push.drive*.25);
+  const travel=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
+  assert.ok(relax.x<glide.x && glide.x<slow.x);
+  assert.ok(travel(relax,glide)>travel(glide,slow));
+  assert.equal(glide.brake,0);
+  const next={...a.step(800)};
+  assert.ok(next.drive>slow.drive+.2 && next.beat>slow.beat);
+});
+
+test("转身时胸鳍左右用力不同，换向时对调，到手边收速时张鳍再放松",()=>{
+  const swim=createSwim(phone,origin);
+  swim.guide({x:80,y:-90});
+  const turn={...swim.step(140)};
+  assert.ok(turn.bank>.25 && turn.brake<.2);
+  const braked={...swim.step(260)};
+  assert.ok(braked.brake>.5);
+  const bones=(s)=>{
+    const joints={left:0,right:0,dorsal:0,tail:0,roll:0};
+    swimJoints(joints,s);
+    return joints;
+  };
+  const neutral=bones({...braked,brake:0}), open=bones(braked);
+  assert.ok(open.left>neutral.left && open.right<neutral.right);
+  assert.equal(open.tail,neutral.tail);
+  swim.guide({x:-80,y:-90});
+  assert.ok(swim.step(140).bank<-.2);
+  const settled=swim.step(1500);
+  assert.ok(settled.brake<.03 && Math.abs(settled.bank)<.01);
+});
+
+test("巡游跨 30、60、120 Hz 保持相同节奏，按住和松手时不重放先前冲程",()=>{
+  const frames=[30,60,120].map(hz=>{
+    const swim=createSwim(phone,origin);
+    for(let i=0;i<hz*25;i++) {
+      const s=swim.step(1000/hz);
+      const b=limits(phone,s.size);
+      assert.ok(Math.abs(s.x)<=b.x && s.y>=-b.up && s.y<=b.down);
+      assert.ok(s.drive>=0 && s.drive<=1 && Math.abs(s.bank)<=1);
+    }
+    const last={...swim.step(0)};
+    swim.hold({x:72,y:62});
+    for(let i=0;i<4;i++) swim.step(1000,true);
+    assert.deepEqual(swim.position(),{x:72,y:62});
+    for(let i=0;i<4;i++) swim.step(1000);
+    const launch=swim.step(80);
+    assert.ok(Math.hypot(launch.x-72,launch.y-62)<1);
+    return last;
+  });
+  for(const key of Object.keys(frames[0])) {
+    for(const other of frames.slice(1)) near(frames[0][key],other[key]);
+  }
+});
+
+test("长巡游在 90、144、165 Hz 和不规则帧间隔下，逐秒位置与 120 Hz 参考相差不到 1 CSS 像素",()=>{
+  function sample(intervals) {
+    const fish=createSwim(desk,origin);
+    const snapshots=[];
+    let t=0, i=0;
+    for(let second=1;second<=80;second++) {
+      // Split only the interval crossing a checkpoint. Do not round a frame
+      // to integer milliseconds or let the error accumulate over 80 seconds.
+      const end=second*1000;
+      while(t<end-1e-7) {
+        const dt=Math.min(intervals[i++%intervals.length],end-t);
+        fish.step(dt);
+        t+=dt;
+      }
+      snapshots.push({...fish.step(0)});
+    }
+    return snapshots;
+  }
+  const reference=sample([1000/120]);
+  for(const timing of [[1000/90],[1000/144],[1000/165],[16,17,10,22,15,25,7],[18,33,44,17,9,18]]) {
+    sample(timing).forEach((pose,i)=>{
+      const ref=reference[i];
+      const delta=Math.hypot(ref.x-pose.x,ref.y-pose.y);
+      assert.ok(delta<1, "间隔 "+timing+" 第 "+(i+1)+" 秒位置差 "+delta);
+      assert.ok(Math.abs(ref.turn-pose.turn)<.05);
+      assert.ok(Math.abs(ref.beat-pose.beat)<.12);
+    });
+  }
+});

@@ -19,8 +19,8 @@ test("眨眼时间轴按 30 Hz 采样能闭眼、复原，低帧率跳过后不�
   for (const value of lids) assert.ok(value >= 0 && value <= 1);
 });
 test("无人互动逐渐犯困，打哈欠后睡着，新输入使计时归零", () => {
-  assert.deepEqual([0,12400,23200,43400,82000,90500,95000,180000,0].map(idleAt),
-    ["normal","wink","snug","puzzled","drowsy","yawn","sleep","sleep","normal"]);
+  assert.deepEqual([0,12400,23200,43400,82000,90500,95000,180000,0].map(ms => idleAt(ms)),
+    ["normal","normal","normal","puzzled","drowsy","yawn","sleep","sleep","normal"]);
 });
 test("透明角落、边界、无效坐标不触发，半透明鳍根可命中", () => {
   const mask = {width:2,height:2,data:Uint8Array.from([0,0,0,0,0,0,0,63,0,0,0,64,0,0,0,255])};

@@ -26,7 +26,7 @@ export function useCompanion(current: ComputedRef<Window>) {
   const settling = ref<ReturnType<typeof settlingPose>>();
   const paused = ref(false);
   const gain = ref(0);
-  const line = ref("今天也要好好摸鱼呀～");
+  const line = ref("");
   const pref = matchMedia("(prefers-reduced-motion: reduce)");
   const reduced = ref(pref.matches);
   const quiet = computed(() => reduced.value || profile.quiet);
@@ -38,7 +38,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     if (resting.value) return stories.sleep;
     if (line.value) return line.value;
     if (reaction.value === "content") return "嗯～就是这里！";
-    if (face.value !== "normal") return stories[face.value];
+    if (reaction.value === "surprised") return stories.startled;
     return "";
   });
   const clock = createPlayClock();
@@ -62,8 +62,27 @@ export function useCompanion(current: ComputedRef<Window>) {
   const meal = ref(false);
   let mealEnd = 0;
   let lastInput = clock.now();
-  let ends = lastInput + 6500;
+  let ends = lastInput;
   let gainEnd = 0;
+  // A fly-by only attracts the eyes. Store neither coordinates nor a trail.
+  let nearSince: number | undefined;
+  let nextHello = 0;
+  let greetings = 0;
+  const greetingsText = ["来啦，给你留了个位置。", "我在练习隐身。……没练成。", "刚想去探险。嗯，再陪你一会儿。"];
+  function leave() { nearSince = undefined; }
+  function approach(near: boolean) {
+    if (!near || paused.value || listening.value || quiet.value || settling.value ||
+        current.value.document.hidden || face.value !== "normal" || line.value) return leave();
+    if (nearSince === undefined && clock.now() >= nextHello) nearSince = clock.now();
+  }
+  function greet(now: number) {
+    if (nearSince === undefined || now - nearSince < 1500) return;
+    const age = now - nearSince;
+    leave();
+    if (age > 2100 || quiet.value || face.value !== "normal" || line.value || meal.value) return;
+    nextHello = now + 120000;
+    say(greetingsText[greetings++ % greetingsText.length], "wink", 2200);
+  }
   let timer = 0;
   let context: AudioContext | undefined;
   let lastNote = -Infinity;
@@ -88,6 +107,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     } catch { profile.sound = false; line.value = "当前设备无法播放音效"; ends = clock.now() + 2500; }
   }
   function touch() {
+    leave();
     lastInput = clock.now();
     settling.value = undefined;
     auto.value = "normal";
@@ -144,13 +164,15 @@ export function useCompanion(current: ComputedRef<Window>) {
     if (now >= mealEnd) meal.value = false;
     if (now >= ends) { shown.value = "normal"; line.value = ""; }
     if (now >= gainEnd) gain.value = 0;
-    if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput);
+    greet(now);
+    if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput, moment.value);
     else auto.value = "normal";
   }
   function visibility() {
     const stop = paused.value || current.value.document.hidden;
     clock.freeze(stop);
     if (stop) {
+      leave();
       current.value.clearInterval(timer);
       timer = 0;
     } else {
@@ -162,11 +184,14 @@ export function useCompanion(current: ComputedRef<Window>) {
   function preference() { reduced.value = pref.matches; }
   function attach(target: Window) {
     visibility();
+    target.addEventListener("blur", leave);
     target.document.addEventListener("visibilitychange", visibility);
   }
   function detach(target: Window) {
     target.clearInterval(timer);
     timer = 0;
+    leave();
+    target.removeEventListener("blur", leave);
     target.document?.removeEventListener("visibilitychange", visibility);
   }
   watch(current, (target, from) => { detach(from); attach(target); });
@@ -180,5 +205,5 @@ export function useCompanion(current: ComputedRef<Window>) {
     void context?.close().catch(() => {});
   });
   return { profile, stored, bond, face, moment, listening, accompany, actingFace, resting, asleep, paused, gain, meal, speech, reaction, reduced,
-    quiet, touch, say, express, reward, chime, stroke, toggleSound };
+    quiet, approach, touch, say, express, reward, chime, stroke, toggleSound };
 }

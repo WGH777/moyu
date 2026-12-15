@@ -20,7 +20,7 @@ const native = isTauri();
 const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
 const { profile, stored, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
-  quiet, touch, say, express, reward, chime, stroke, toggleSound } = useCompanion(current);
+  quiet, approach, touch, say, express, reward, chime, stroke, toggleSound } = useCompanion(current);
 const { onPointerDown, cancelWindowDrag } = useWindowDrag(tapFish, () => {
   if (!paused.value) say("拖动未成功，请松开鼠标后再试一次");
 });
@@ -88,6 +88,9 @@ function navigate(ms: number) {
 function pet() {
   touch();
   if (swimming.value) voyage.hold();
+}
+function nearFish(near: boolean) {
+  approach(near && !start && !menu.value && !playing.value && !sailing.value);
 }
 function waterDown(e: PointerEvent) {
   if (start || !swimming.value || playing.value || paused.value || menu.value || meal.value) return;
@@ -344,7 +347,8 @@ onBeforeUnmount(() => {
         <button v-if="native" aria-label="退出摸鱼" @click="quit"><Glyph icon="close"/></button>
       </div>
     </header>
-    <div ref="water" class="water" @pointerdown="waterDown" @pointermove.self="waterMove"
+    <div ref="water" class="water" @pointerleave="approach(false)" @pointerdown.capture="approach(false)"
+      @pointerdown="waterDown" @pointermove.self="waterMove"
       @pointerup.self="voyage.finish" @pointercancel.self="voyage.finish" @lostpointercapture.self="voyage.finish"
       :style="{ '--size':profile.size, '--x':spot.x+'px', '--y':spot.y+'px' }">
       <svg v-if="route" class="wake" aria-hidden="true">
@@ -359,7 +363,7 @@ onBeforeUnmount(() => {
         <div class="drift">
           <Fish ref="fish" :screen="popup" companion :coat="profile.coat" :name="profile.name" :face="actingFace" :quiet="quiet" :frozen="paused" :eating="meal"
             :navigate="sailing ? navigate : undefined" @delight="cuddleKiss"
-            @reaction="reaction = $event" @stroke="stroke" @touch="pet" @unavailable="maskError=true">
+            @reaction="reaction = $event" @approach="nearFish" @stroke="stroke" @touch="pet" @unavailable="maskError=true">
             <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
           </Fish>
         </div>
@@ -367,7 +371,7 @@ onBeforeUnmount(() => {
         <Pearls v-if="actingFace==='kiss' && !quiet" :key="wishes" :class="{ 'pearl-ring':circle && swimming }"/>
         <span v-else-if="actingFace==='kiss'" class="kiss-heart"><Glyph icon="heart" /></span>
         <span v-if="actingFace==='embrace'" class="hug-sign" aria-hidden="true"><Glyph icon="heart"/><Glyph icon="heart"/></span>
-        <span v-if="asleep" class="snore" aria-hidden="true">z Z</span>
+        <span v-if="resting" class="snore" aria-hidden="true">z Z</span>
       </div>
       <span v-if="message && !listening" class="words" :class="{ moving:!playing && !mini }" role="status">{{ message }}</span>
       <button v-if="playing" :disabled="paused" class="bubble" :style="{ left:bubble.x+'%', top:bubble.y+'%' }" aria-label="戳泡泡" @click="pop"></button>

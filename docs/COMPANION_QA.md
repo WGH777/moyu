@@ -2,6 +2,38 @@
 
 分支 `feature/tuantuan-layered-response` · [草稿 PR #4](https://github.com/WGH777/moyu/pull/4)
 
+## 2026-12-15 · 安静待机与游姿
+
+基于 [51b346b](https://github.com/WGH777/moyu/commit/51b346b7843dd6befba20d31a802a493bc7fb1d5)。[后续开发指南](plans/COMPANION_DIRECTION.md)区分当前实现、下阶段方案和需要实机验证的部分。
+
+| 检查 | 结果及边界 |
+| --- | --- |
+| 自动化 | Linux、Node 24.24.0、pnpm 11.25.0。80 项通过。类型检查、Web 构建和离线单文件构建通过。 |
+| 待机和倾听 | 模拟 5 分钟无输入，只有一段表情组合，然后犯困、打哈欠、睡着。没有自动台词或存档写入。覆盖四种互动后的表情、主动打断、隐藏、失焦、暂停、减少动态、靠近停留、问候间隔和未受邀请时不出主意。 |
+| 巡游 | 检查收尾后仍向前滑、转弯用鳍、到达目标时减速、按住停留、重新出发和边界。修复了按住期间就扣除松手后停留时间的问题。桌面小窗不自动移动。 |
+| Chrome 开发检查 | 390×824、320×620、340×390 的本地页面。启动无台词。小窗鼠标靠近出现问候，短时间再次靠近没有重复，进度不变。窄屏 Web 点游泳、观察移动并靠岸。最后一次时间采样修正后，复查了 320 宽页面的起游、巡游位置和靠岸后恢复。 |
+| 未测 | Windows 10 / 11 原生渲染、实体输入法、透明区、焦点、跨屏、长期资源开销、实际帧率和主观自然度。没有发布试玩版或运行 Windows CI。 |
+
+### 轨迹一致性
+
+在 `tests/swimming.test.mjs` 使用 1363×656 CSS 像素海湾、430 像素鱼身、初始偏移为零的固定输入。以 120 Hz 模拟轨迹为参考，连续 80 秒，每秒比较一次位置。下表为 80 个采样点中最大的平面距离。可在项目根目录运行 `pnpm.cmd test` 复查小于 1 CSS 像素的回归条件。
+
+| 模拟输入节奏 | 最大位置差（CSS 像素） |
+| --- | ---: |
+| 90 Hz | 0.312 |
+| 144 Hz | 0.156 |
+| 165 Hz | 0.255 |
+| 16、17、10、22、15、25、7 毫秒循环 | 0.131 |
+| 18、33、44、17、9、18 毫秒循环 | 0.173 |
+
+本轮新巡游算法的开发初稿在 90 Hz 对照下曾达到 85.574 像素。复查发现，推进力跨过阈值时突然切换阻力，不同采样时刻会累积偏差。改为在每个小时间段中点取样、阻力连续变化、用前后速度均值推进。这是同一路径的模拟一致性检查，无法说明两次采样之间的最大差异，也没有测量屏幕掉帧、功耗或 CPU。
+
+### 相对 51b346b 的改动文件
+
+- 角色与交互涉及 `src/App.vue`、`src/components/experiments/TuantuanIdlePreview.vue`、`src/pet/life.ts`、`src/pet/useCompanion.ts`、`src/pet/swimming.ts` 和 `src/pet/listeningWords.ts`。
+- 测试涉及 `tests/company.test.mjs`、`tests/life.test.mjs`、`tests/swimming.test.mjs` 和 `tests/listening.test.mjs`。
+- 文档涉及 `README.md`、`docs/COMPANION_QA.md`、`docs/plans/COMPANION_DIRECTION.md` 和 `docs/security/reviews/tuantuan-companion.md`。
+
 ## 2026-12-15 · 拥抱与对话收起
 
 基于 [a69bdec](https://github.com/WGH777/moyu/commit/a69bdec279c2ed4431aae270173b4da77ed3e9b6)。[对话收起](https://github.com/WGH777/moyu/commit/088e50217f586030b8594b9afa667976cefe83bb) 独立提交。以下为开发检查。
@@ -99,4 +131,5 @@
 | 平台 | 提交 SHA | 系统与缩放 | 操作 | 实际结果 | 截图或录屏 |
 | --- | --- | --- | --- | --- | --- |
 | Web | 待填 | 待填 | 总验收 | 待确认 | 待填 |
-| Windows | 待填 | 待填 | 桌宠 | 待实测 | 待填 |
+| Windows 10 | 待填 | 待填 | 桌宠 | 待实测 | 待填 |
+| Windows 11 | 待填 | 待填 | 桌宠 | 待实测 | 待填 |

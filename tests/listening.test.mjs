@@ -131,3 +131,14 @@ test("文字表示好些了能接住上文，仅仅道谢不会被当作已经�
   assert.equal(say("谢谢，但我还是难受").thought.gentler,true);
   assert.equal(say("晚安，我想伤害自己").thought.action,"safety");
 });
+
+test("刚说起挨骂时先接住情绪，没收到邀请就不给建议或逗笑",()=>{
+  const first=say("今天又被老板骂了，真烦");
+  assert.equal(first.thought.topic,"blame");
+  assert.equal(first.thought.action,"comfort");
+  assert.match(first.words,/听/);
+  assert.doesNotMatch(first.words,/你应该|建议|加油|[？?]|试试|反击/);
+  const joke=say("陪我吐槽一下","auto",first.thought);
+  assert.equal(joke.thought.action,"grumble");
+  assert.match(joke.words,/鱼鳍/);
+});

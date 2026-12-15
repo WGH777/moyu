@@ -1,3 +1,4 @@
+import type { Moment } from "./bayStories";
 // These are poses, not a strip of 16 frames. Playback samples real elapsed time.
 export const faces = {
   joy: "大笑", snug: "满足", puzzled: "疑惑", tears: "委屈",
@@ -23,14 +24,22 @@ export function blinkAt(ms: number) {
   return t * t * (3 - 2 * t);
 }
 
-export function idleAt(ms: number): Face {
+// One quiet two-beat gesture before sleep. Only the pet's last activity
+// shapes the gesture. Nothing here attempts to infer a person's mood.
+const idleGestures: Record<Moment, readonly [Face, Face]> = {
+  shell: ["puzzled", "shy"],
+  bubbles: ["puzzled", "smug"],
+  meal: ["smug", "shy"],
+  pet: ["wink", "snug"],
+  circle: ["wink", "shy"],
+};
+export function idleAt(ms: number, last: Moment = "shell"): Face {
   if (ms >= 92000) return "sleep";
   if (ms >= 89600) return "yawn";
   if (ms >= 81000) return "drowsy";
-  const cycle = ms % 31000;
-  if (cycle > 22500 && cycle < 24100) return "snug";
-  if (cycle > 12000 && cycle < 13300) return ms < 31000 ? "wink" : "puzzled";
-  return "normal";
+  if (ms < 42000 || ms >= 45000) return "normal";
+  const gesture = idleGestures[last];
+  return gesture[ms < (gesture[0] === "wink" ? 43100 : 43800) ? 0 : 1];
 }
 
 export function inside(mask: ImageData, x: number, y: number) {

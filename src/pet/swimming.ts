@@ -2,6 +2,7 @@ export type Point = { x: number; y: number };
 export type Water = { width: number; height: number; centreY: number; fish: number };
 export type SwimPose = {
   drive: number; beat: number; turn: number; pitch: number; gazeX: number; gazeY: number;
+  brake: number; bank: number;
 };
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -20,8 +21,10 @@ export function limits(w: Water, size: number) {
 export function createSwim(w: Water, home: Point) {
   let depth = swimDepth(w);
   let edge = limits(w, depth);
-  const s = { ...home, size: 1, drive: 0, beat: 0, turn: 0, pitch: 0, gazeX: 0, gazeY: 0 };
+  const s = { ...home, size: 1, drive: 0, beat: 0, turn: 0, pitch: 0, gazeX: 0, gazeY: 0, brake: 0, bank: 0 };
   let vx = 0, vy = 0, time = 0;
+  let burstTime = 0, pace = 0;
+  let launch: Point | undefined;
   let target = home;
   let wait = 0;
   let returning = false;
@@ -58,20 +61,38 @@ export function createSwim(w: Water, home: Point) {
     parked = true;
   }
   function integrate(dt: number, held: boolean, tracing: boolean) {
-    wait -= dt;
+    if (!held) wait -= dt;
     const drift = !returning && !held && wait <= 0;
-    if (drift) {
-      time += dt;
-      parked = false;
-      // Two unequal periods keep each pass over the reef slightly different.
-      target = { x: edge.x * .76 * Math.sin(time * .55),
-        y: (edge.down - edge.up) / 2 - (edge.down + edge.up) * .29 * Math.sin(time * .86 + .55) };
-    }
     const approach = (v: number, end: number, rate: number) => end + (v - end) * Math.exp(-rate * dt);
+    // In free swimming a short tail push accelerates the fish. On the glide,
+    // the tail relaxes before the body loses speed. Hand-guided paths keep
+    // their original timing. All distances and periods are art direction.
+    let push = 1;
+    if (drift) {
+      launch ??= {x:s.x, y:s.y};
+      parked = false;
+      // Midpoint sampling and continuous drag keep the stroke independent
+      // of whether a display happens to land just before or after a kick.
+      const phase = (burstTime + dt * .5) % 2.25;
+      burstTime += dt;
+      push = phase < .85 ? Math.sin(Math.PI * phase / .85) ** 2 : 0;
+      const before = pace;
+      pace = approach(pace, 1.9 * push, 1.1 + 3.25 * push);
+      time += dt * (before + pace) * .5;
+      // Join the route from the current spot after a drag, without snapping.
+      const join = 1 - Math.exp(-1.65 * burstTime * burstTime);
+      const x = edge.x * .76 * Math.sin(time * .55);
+      const y = (edge.down - edge.up) / 2 - (edge.down + edge.up) * .29 * Math.sin(time * .86 + .55);
+      target = { x:launch.x + (x - launch.x) * join, y:launch.y + (y - launch.y) * join };
+    } else {
+      burstTime = pace = 0;
+      launch = undefined;
+    }
+    const previousSpeed = Math.hypot(vx, vy);
     const dx = target.x - s.x, dy = target.y - s.y;
     // Critically damped pursuit. A moving finger changes the goal, never
     // the current velocity. Zoom out to swim and come closer on the way home.
-    const k = drift ? 3.1 : tracing ? 16 : 8.6;
+    const k = drift ? 4.8 : tracing ? 16 : 8.6;
     const decay = Math.exp(-k * dt);
     const ax = vx - k * dx, ay = vy - k * dy;
     s.x = target.x + (ax * dt - dx) * decay;
@@ -88,13 +109,22 @@ export function createSwim(w: Water, home: Point) {
     if (s.y < top || s.y > bottom) { s.y = clamp(s.y, top, bottom); vy = 0; }
 
     const span = Math.max(w.fish * s.size, 1);
-    const drive = Math.tanh(Math.hypot(vx, vy) / span * 1.35);
+    const speed = Math.hypot(vx, vy);
+    const effort = Math.tanh(speed / span * 1.35);
+    const drive = drift ? effort * .1 + push * (.48 + effort * .38) : effort;
     s.drive = approach(s.drive, drive, drive > s.drive ? 13 : 5);
-    s.beat += dt * (5 + s.drive * 6);
+    s.beat += dt * (5 + s.drive * 7);
+    // Passive gliding needs little fin braking. A short stop at a drawn
+    // target calls for both pectorals to flare, then tuck back in.
+    const brake = drift || held || !dt ? 0 : clamp((previousSpeed - speed) / (span * dt * 5), 0, 1);
+    s.brake = approach(s.brake, brake, brake > s.brake ? 11 : 6);
     if (!returning) {
-      if (parked || Math.hypot(dx, dy) < 2) side = 0;
+      if (parked || (!drift && Math.hypot(dx, dy) < 2)) side = 0;
       else if (Math.abs(dx) > span * (tracing ? .033 : .065)) side = dx > 0 ? 1 : 0;
     }
+    // The leading fin commits first. Once oriented, the asymmetry fades.
+    const bank = returning || parked ? 0 : (side - s.turn) * Math.min(1, Math.abs(dx) * 6 / span);
+    s.bank = approach(s.bank, bank, 12);
     s.turn = approach(s.turn, side, side ? 6 : 5);
     s.pitch = approach(s.pitch, -Math.tanh(vy / span) * 13, 7);
     s.gazeX = approach(s.gazeX, Math.tanh(4 * dx / span), 16);
@@ -138,8 +168,8 @@ export function traceLoop(first: Point) {
 
 export function swimJoints(bones: { left:number; right:number; tail:number; dorsal:number; roll:number }, s: SwimPose) {
   const wave = (phase: number) => s.drive * Math.sin(s.beat - phase);
-  bones.left += 11 * wave(0);
-  bones.right -= 10 * wave(.74);
+  bones.left += 9 * wave(0) + 10 * s.brake + 12 * s.bank;
+  bones.right -= 8 * wave(.74) + 10 * s.brake - 12 * s.bank;
   bones.dorsal += 3 * wave(1.1) - 8 * s.turn;
   bones.tail += 15 * wave(1.8);
   bones.roll += s.pitch * (1 - 2 * s.turn) - 22 * s.turn + 2.2 * wave(.5);
