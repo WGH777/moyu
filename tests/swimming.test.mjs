@@ -1,0 +1,242 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { ref, shallowRef } from "vue";
+import { createSwim, limits, swimJoints, traceLoop, unproject } from "../src/pet/swimming.ts";
+import { useSwimming } from "../src/pet/useSwimming.ts";
+import { createCuddle } from "../src/pet/interaction.ts";
+import { createLayeredMotion } from "../src/components/experiments/layeredMotion.ts";
+
+const phone = { width:390, height:586, centreY:296, fish:280 };
+const desk = { width:1363, height:656, centreY:354, fish:430 };
+const origin = { x:0, y:0 };
+const near = (a,b,epsilon=.001) => assert.ok(Math.abs(a-b) < epsilon, a+" ~ "+b);
+
+test("向右上方带路会先抬头加速、错峰摆鳍，再在手边减速，改向保留惯性", () => {
+  const swim = createSwim(phone,origin);
+  swim.guide({x:80,y:-155});
+  const s = { ...swim.step(180) };
+  assert.ok(s.x > 0 && s.x < 80 && s.y < 0 && s.turn > .5 && s.drive > .5 && s.pitch > 0);
+  assert.ok(s.gazeX > 0 && s.gazeY < 0);
+  const bones = {left:0,right:0,dorsal:0,tail:0,roll:0};
+  swimJoints(bones, s);
+  assert.equal(new Set(Object.values(bones)).size,5);
+  swim.guide({x:-80,y:130});
+  const reversed = { ...swim.step(1) };
+  assert.ok(reversed.x > s.x && reversed.turn < s.turn);
+  const arrived = swim.step(1450);
+  near(arrived.x,-80,.03);
+  near(arrived.y,130,.03);
+  assert.ok(arrived.drive < .06 && arrived.turn < .01);
+});
+
+test("30、60、120 Hz 模拟同段旅程，停表不动，长挂起不补播", () => {
+  const states = [30,60,120].map(hz => {
+    const a = createSwim(phone,origin);
+    a.guide({x:75,y:-62});
+    for (let i=0; i<hz/2; i++) a.step(1000/hz);
+    const frozen = {...a.step(0)};
+    assert.deepEqual(a.step(0),frozen);
+    return frozen;
+  });
+  for (const key of Object.keys(states[0])) {
+    for (const b of states.slice(1)) near(states[0][key],b[key]);
+  }
+  const a = createSwim(phone,origin), b = createSwim(phone,origin);
+  assert.deepEqual(a.step(100000), b.step(50));
+});
+
+test("极端坐标、快速反向和横竖屏变化都限制在海湾内，保留足够的转身空间", () => {
+  const swim = createSwim(desk, origin);
+  for (const w of [desk, phone, {...phone,width:320,fish:256}, {...desk,height:200,centreY:112,fish:176}]) {
+    swim.resize(w, origin);
+    for (let i=0; i<300; i++) {
+      if (i%22===0) swim.guide({x:i%44 ? 5000 : -5000,y:i%66 ? -4000 : 4000});
+      const s = swim.step(25);
+      const bound = limits(w,s.size);
+      assert.ok(Math.abs(s.x)<=bound.x && s.y>=-bound.up && s.y<=bound.down);
+      assert.ok(Object.values(s).every(Number.isFinite));
+    }
+  }
+});
+
+test("停手后自行巡游，抚摸、按住和睡眠停在原处，靠岸回到进入前的位置", () => {
+  const home = {x:-30,y:98};
+  const a = createSwim(phone,home);
+  a.guide({x:80,y:-150});
+  for(let i=0;i<6;i++) a.step(1000,false,true);
+  near(a.position().x,80);
+  for(let i=0;i<5;i++) a.step(1000);
+  assert.ok(a.position().x < 70);
+  a.hold({x:61,y:33});
+  for(let i=0;i<7;i++) a.step(1000,true);
+  assert.deepEqual(a.position(), {x:61,y:33});
+  a.dock();
+  assert.equal(a.arrived(),false);
+  a.step(650,true);
+  a.step(1000);
+  assert.equal(a.arrived(),true);
+  near(a.position().x,home.x,.01);
+  near(a.position().y,home.y,.01);
+});
+
+function circle(sign=1, radius=69, count=36) {
+  return Array.from({length:count+1}, (_,i) => ({
+    x:183 + Math.cos(2*Math.PI*sign*i/count)*radius,
+    y:262 + Math.sin(2*Math.PI*sign*i/count)*radius*.83,
+  }));
+}
+function closed([start,...points]) {
+  const path = traceLoop(start);
+  for (const p of points) path.add(p);
+  return path.closed();
+}
+test("顺逆时针、稀疏采样和未完全闭合的圈都可识别，轻点、折返和小抖动不触发", () => {
+  for (const ring of [circle(),circle(-1),circle(-1,50,7),circle().slice(0,-3)]) assert.ok(closed(ring));
+  for (const path of [[origin],circle(1,14),circle().slice(0,21),
+    [origin,{x:100,y:100},origin],Array.from({length:1500},(_,i)=>({x:i%100,y:i%2}))]) {
+    assert.equal(closed(path),false);
+  }
+});
+
+test("朝向变化后，按实际尾鳍的旋转、缩放和轴心取样，侧对屏幕时不命中零宽图层", () => {
+  const t = {x:-800,y:-253,sx:-1,sy:1,rotate:90};
+  const local = unproject({x:152,y:307},[962,720],t);
+  near(local.x,1122);
+  near(local.y,730);
+  assert.equal(unproject(origin,[962,720],{...t,sx:0}),undefined);
+});
+
+test("连续轻抚三秒只回应一次，停顿、抬手重新计时，静止输入不算抚摸", () => {
+  const cuddle = createCuddle();
+  const motion = createLayeredMotion();
+  let count = 0;
+  for (let ms=0;ms<9000;ms+=30) {
+    if (motion.move(110 + Math.sin(ms/100)*23,122,ms) && cuddle.sample(ms)) count++;
+  }
+  assert.equal(count,1);
+  cuddle.end();
+  for(let i=0;i<40;i++) assert.equal(motion.move(110,122,10000+i*120),undefined);
+  for(let i=0;i<15;i++) assert.equal(cuddle.sample(15000+i*200),false);
+  for(let i=0;i<15;i++) assert.equal(cuddle.sample(19000+i*200),false);
+  assert.ok(cuddle.sample(22000));
+  cuddle.end();
+  assert.equal(cuddle.sample(22050),false);
+});
+
+function rig() {
+  const enabled = ref(true);
+  const style = new Map();
+  let capture = null;
+  const water = shallowRef({
+    clientWidth:phone.width,clientHeight:phone.height,
+    style:{ setProperty:(k,v)=>style.set(k,v),removeProperty:k=>style.delete(k) },
+    getBoundingClientRect:()=>({left:0,top:45,width:phone.width}),
+    setPointerCapture:id=>{capture=id;}, hasPointerCapture:id=>id===capture,
+    releasePointerCapture:()=>{capture=null;},
+  });
+  const pet = shallowRef({offsetWidth:phone.fish,offsetTop:phone.centreY});
+  let gifts = 0;
+  const v = useSwimming(water,pet,ref(origin),enabled,()=>{},()=>gifts++);
+  const input = (p, type="pointermove", pointerId=2) => ({
+    type,pointerId,button:0,isPrimary:true,clientX:p.x,clientY:p.y,
+  });
+  function draw() {
+    const ring = circle();
+    v.dip(input(ring[0],"pointerdown"));
+    for (const point of ring.slice(1)) v.steer(input(point));
+  }
+  return { v, enabled, draw, input, style, capture:()=>capture, gifts:()=>gifts };
+}
+
+test("水面手势只响应起始指针，限制泡泡数量，丢失捕获和取消不会误送爱心", () => {
+  const r = rig();
+  r.v.toggle();
+  for (const type of ["pointercancel","lostpointercapture","pointerup"]) {
+    r.draw();
+    assert.equal(r.capture(),2);
+    assert.ok(r.v.marks.value.length<=28);
+    r.v.finish(r.input(circle()[0],"pointerup",3));
+    assert.equal(r.gifts(),0);
+    r.v.finish(r.input(circle()[0],type));
+    assert.equal(r.capture(),null);
+    assert.equal(r.gifts(),0);
+    for(let i=0;i<6;i++) r.v.step(1000,false);
+    assert.equal(r.gifts(),type==="pointerup" ? 1 : 0);
+  }
+  r.v.finish(r.input(circle()[0],"pointerup"));
+  assert.equal(r.gifts(),1);
+});
+
+test("切换减少动态、退出与重新进入可清理水面捕获、临时样式和游动状态", () => {
+  const r = rig();
+  r.v.toggle(); r.draw(); r.v.step(210,false);
+  assert.ok(r.style.size && r.v.sailing.value);
+  r.enabled.value=false;
+  assert.equal(r.capture(),null);
+  assert.ok(!r.style.size && !r.v.sailing.value);
+  r.v.toggle();
+  assert.equal(r.v.swimming.value,false);
+  r.enabled.value=true;
+  r.v.toggle();
+  r.v.step(600,false);
+  r.v.resize();
+  assert.ok(r.v.swimming.value);
+  r.v.toggle(); r.v.step(500,false); r.v.step(900,false);
+  assert.ok(!r.style.size && !r.v.sailing.value);
+});
+
+test("快速画折线后沿拐点游过，点击重播，抚摸能立刻接管，不自动发爱心", () => {
+  const r=rig();
+  r.v.toggle();r.v.step(700,false);
+  const line = [{x:110,y:224},{x:110,y:441},{x:277,y:441},{x:277,y:224}];
+  r.v.dip(r.input(line[0],"pointerdown"));
+  line.slice(1).forEach(p=>r.v.steer(r.input(p)));
+  r.v.finish(r.input(line[3],"pointerup"));
+  assert.ok(r.v.replayable.value && r.v.route.value);
+  const pass = [];
+  for(let i=0;i<360;i++) {
+    const s=r.v.step(16,false);
+    if (!pass.length && s.y>85 && s.x < -45) pass.push("left");
+    if (pass.length===1 && s.y>70 && s.x>65) pass.push("right");
+    if (!r.v.route.value) break;
+  }
+  assert.deepEqual(pass,["left","right"]);
+  assert.equal(r.v.route.value,"");
+  assert.ok(r.v.position().y < -110);
+  r.v.replay(); r.v.step(400,false);
+  assert.ok(r.v.route.value);
+  r.v.hold();
+  assert.equal(r.v.route.value,"");
+  assert.equal(r.gifts(),0);
+});
+
+test("一键爱心按相同节奏游完，暂停不推进，结束只回一次飞吻", () => {
+  for (const hz of [30,60,120]) {
+    const r=rig();
+    r.v.toggle(); r.v.replay();
+    const p = r.v.position();
+    r.v.step(0,false);
+    assert.deepEqual(p,r.v.position());
+    for(let i=0;i<hz*8;i++) r.v.step(1000/hz,false);
+    assert.equal(r.gifts(),1);
+    assert.equal(r.v.replayable.value,false);
+    r.v.reset();
+    assert.equal(r.v.route.value,"");
+  }
+});
+
+test("长笔迹采样有上限，压缩后仍保留端点，已游进度和坐标有效", async () => {
+  const {makeTrail} = await import("../src/pet/swimTrail.ts");
+  const p = makeTrail(origin);
+  let last=origin;
+  for(let i=1;i<=5000;i++) {
+    last={x:i%2*100,y:i%3*40};
+    p.append(last);
+    const pos=p.advance(16,origin,150);
+    assert.ok(Number.isFinite(pos.x+pos.y+p.fraction()));
+    assert.ok(p.fraction()>=0 && p.fraction()<=1);
+  }
+  assert.ok(p.points().length<=128);
+  assert.deepEqual(p.points()[0],origin);
+  assert.deepEqual(p.points().at(-1),last);
+});

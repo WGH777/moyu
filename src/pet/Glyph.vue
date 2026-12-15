@@ -14,6 +14,16 @@ defineProps<{ icon: string }>();
       <path d="M16 25 Q19 18 24 22 L27 19 L28 24 L24 23 Q21 29 16 25" stroke="none" fill="#eb7350"/>
       <circle cx="35" cy="6" r="2.3" fill="#ffca62"/>
     </g>
+    <g v-else-if="icon==='swim'" stroke-width="2" stroke="#16718a">
+      <path d="M4 19 Q12 3 24 13 L29 17 L37 11 Q34 19 37 26 L29 21 Q14 32 4 19Z" fill="#53d4c7"/>
+      <circle cx="13" cy="17" r="2" stroke="none" fill="#225368"/><path d="M20 17 Q15 20 21 23"/>
+      <path d="M3 32 Q7 36 12 32 T21 32 T30 32 T38 32" stroke="#368dc1" stroke-width="3"/>
+      <circle cx="6" cy="7" r="3" fill="#b1f5ff"/>
+    </g>
+    <g v-else-if="icon==='anchor'" stroke-width="3" stroke="#236680">
+      <circle cx="20" cy="8" r="5" fill="#b3f1f7"/><path d="M20 13 V35 M12 17 H28 M5 24 Q6 33 20 36 Q34 33 35 24 L30 27 M5 24 L10 27"/>
+    </g>
+    <path v-else-if="icon==='replay'" d="M7 15 A14 14 0 1 1 7 26 M6 6 V16 H16" stroke-width="3.5"/>
     <g v-else-if="icon==='play'" stroke="#2779a1" stroke-width="1.9">
       <circle cx="15" cy="24" r="12" fill="#74dbf8"/><circle cx="30" cy="10" r="7" fill="#abf4ed"/><circle cx="34" cy="28" r="3" fill="#ced0ff"/>
       <path d="M8 23 Q9 18 14 17 M27 9 L29 7" stroke="white" stroke-width="3.4"/>

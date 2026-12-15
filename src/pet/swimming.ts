@@ -1,0 +1,157 @@
+export type Point = { x: number; y: number };
+export type Water = { width: number; height: number; centreY: number; fish: number };
+export type SwimPose = {
+  drive: number; beat: number; turn: number; pitch: number; gazeX: number; gazeY: number;
+};
+
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+export const swimDepth = (w: Water) => w.width < 600 ? .59 : .65;
+export function limits(w: Water, size: number) {
+  // Leave space for the rotating fins, surface and dock. Coordinates are
+  // relative to the pet's CSS anchor, which differs on narrow screens.
+  const pad = w.fish * size * .56 + 8;
+  return {
+    x: Math.max(0, w.width / 2 - pad),
+    up: Math.max(0, w.centreY - pad),
+    down: Math.max(0, w.height - w.centreY - pad),
+  };
+}
+
+export function createSwim(w: Water, home: Point) {
+  let depth = swimDepth(w);
+  let edge = limits(w, depth);
+  const s = { ...home, size: 1, drive: 0, beat: 0, turn: 0, pitch: 0, gazeX: 0, gazeY: 0 };
+  let vx = 0, vy = 0, time = 0;
+  let target = home;
+  let wait = 0;
+  let returning = false;
+  let parked = false;
+  let side = 0;
+
+  function resize(next: Water, anchor: Point) {
+    w = next;
+    home = anchor;
+    depth = swimDepth(w);
+    edge = limits(w, depth);
+    if (returning) dock();
+    else guide(target, wait);
+  }
+  function guide(p: Point, stay = 3.4) {
+    returning = parked = false;
+    target = { x:clamp(p.x, -edge.x, edge.x), y:clamp(p.y, -edge.up, edge.down) };
+    wait = stay;
+  }
+  function dock() {
+    returning = true;
+    parked = false;
+    target = home;
+    side = 0;
+  }
+  // When the hand touches the fish, stop travelling immediately. The fins
+  // keep the current beat and settle independently. Drag moves only this fish.
+  function hold(p: Point = s) {
+    const b = limits(w, s.size);
+    s.x = clamp(p.x, -b.x, b.x);
+    s.y = clamp(p.y, -b.up, b.down);
+    vx = vy = 0;
+    guide(s, 4);
+    parked = true;
+  }
+  function integrate(dt: number, held: boolean, tracing: boolean) {
+    wait -= dt;
+    const drift = !returning && !held && wait <= 0;
+    if (drift) {
+      time += dt;
+      parked = false;
+      // Two unequal periods keep each pass over the reef slightly different.
+      target = { x: edge.x * .76 * Math.sin(time * .55),
+        y: (edge.down - edge.up) / 2 - (edge.down + edge.up) * .29 * Math.sin(time * .86 + .55) };
+    }
+    const approach = (v: number, end: number, rate: number) => end + (v - end) * Math.exp(-rate * dt);
+    const dx = target.x - s.x, dy = target.y - s.y;
+    // Critically damped pursuit. A moving finger changes the goal, never
+    // the current velocity. Zoom out to swim and come closer on the way home.
+    const k = drift ? 3.1 : tracing ? 16 : 8.6;
+    const decay = Math.exp(-k * dt);
+    const ax = vx - k * dx, ay = vy - k * dy;
+    s.x = target.x + (ax * dt - dx) * decay;
+    s.y = target.y + (ay * dt - dy) * decay;
+    vx = (vx - ax * k * dt) * decay;
+    vy = (vy - ay * k * dt) * decay;
+    if (!held) s.size = approach(s.size, returning ? 1 : depth, returning ? 5 : 7);
+    const b = limits(w, s.size);
+    // A previously hand-placed home can be closer to the edge than the
+    // swimming margin. Returning there must not snap to a different position.
+    const minX = Math.min(-b.x, home.x), maxX = Math.max(b.x, home.x);
+    const top = Math.min(-b.up, home.y), bottom = Math.max(b.down, home.y);
+    if (s.x < minX || s.x > maxX) { s.x = clamp(s.x, minX, maxX); vx = 0; }
+    if (s.y < top || s.y > bottom) { s.y = clamp(s.y, top, bottom); vy = 0; }
+
+    const span = Math.max(w.fish * s.size, 1);
+    const drive = Math.tanh(Math.hypot(vx, vy) / span * 1.35);
+    s.drive = approach(s.drive, drive, drive > s.drive ? 13 : 5);
+    s.beat += dt * (5 + s.drive * 6);
+    if (!returning) {
+      if (parked || Math.hypot(dx, dy) < 2) side = 0;
+      else if (Math.abs(dx) > span * (tracing ? .033 : .065)) side = dx > 0 ? 1 : 0;
+    }
+    s.turn = approach(s.turn, side, side ? 6 : 5);
+    s.pitch = approach(s.pitch, -Math.tanh(vy / span) * 13, 7);
+    s.gazeX = approach(s.gazeX, Math.tanh(4 * dx / span), 16);
+    s.gazeY = approach(s.gazeY, Math.tanh(4 * dy / span), 16);
+  }
+  function step(ms: number, held = false, following = false, tracing = false) {
+    if (returning) held = false;
+    if (held) hold();
+    if (following) wait = 3.4;
+    const seconds = ms > 1500 ? .05 : Math.max(0, ms) / 1000;
+    const count = Math.max(1, Math.ceil(seconds * 120));
+    for (let i = 0; i < count; i++) integrate(seconds / count, held, tracing);
+    return s;
+  }
+  function arrived() {
+    return returning && Math.hypot(s.x - home.x, s.y - home.y) < .3 && s.size > .998 && s.turn < .004;
+  }
+  return { guide, dock, hold, step, arrived, resize, position: () => ({ x:s.x, y:s.y }) };
+}
+
+// Keep a constant amount of geometry, even for a very long touch. Signed area
+// distinguishes a loop in either direction from a back-and-forth stroke.
+export function traceLoop(first: Point) {
+  let last = first, twiceArea = 0, distance = 0;
+  let left = first.x, right = left, top = first.y, bottom = top;
+  function add(p: Point) {
+    distance += Math.hypot(last.x - p.x, last.y - p.y);
+    twiceArea += (last.x - first.x) * (p.y - first.y) - (last.y - first.y) * (p.x - first.x);
+    left = Math.min(left, p.x); right = Math.max(right, p.x);
+    top = Math.min(top, p.y); bottom = Math.max(bottom, p.y);
+    last = p;
+  }
+  function closed() {
+    const a = right - left, b = bottom - top;
+    const small = Math.min(a,b), large = Math.max(a,b);
+    return small >= 48 && small >= large * .4 && distance < (a + b) * 2.7
+      && Math.abs(twiceArea) >= .9 * a * b && Math.hypot(last.x - first.x, last.y - first.y) <= large * .38;
+  }
+  return { add, closed };
+}
+
+export function swimJoints(bones: { left:number; right:number; tail:number; dorsal:number; roll:number }, s: SwimPose) {
+  const wave = (phase: number) => s.drive * Math.sin(s.beat - phase);
+  bones.left += 11 * wave(0);
+  bones.right -= 10 * wave(.74);
+  bones.dorsal += 3 * wave(1.1) - 8 * s.turn;
+  bones.tail += 15 * wave(1.8);
+  bones.roll += s.pitch * (1 - 2 * s.turn) - 22 * s.turn + 2.2 * wave(.5);
+}
+
+export type PartTransform = { x:number; y:number; rotate:number; sx:number; sy:number };
+export function unproject(p: Point, pivot: readonly number[], t: PartTransform) {
+  if (Math.abs(t.sx) < .001 || Math.abs(t.sy) < .001) return;
+  const x = p.x - t.x - pivot[0], y = p.y - t.y - pivot[1];
+  const a = t.rotate * Math.PI / 180;
+  return {
+    x:pivot[0] + (x * Math.cos(a) + y * Math.sin(a)) / t.sx,
+    y:pivot[1] + (y * Math.cos(a) - x * Math.sin(a)) / t.sy,
+  };
+}

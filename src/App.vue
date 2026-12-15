@@ -5,6 +5,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWindowDrag } from "./composables/useWindowDrag";
 import Fish from "./components/experiments/TuantuanIdlePreview.vue";
 import Lagoon from "./pet/Lagoon.vue";
+import Pearls from "./pet/Pearls.vue";
+import { useSwimming } from "./pet/useSwimming";
 import Glyph from "./pet/Glyph.vue";
 import { cleanName, constrain, expressions, faces, type Expression } from "./pet/life";
 import { gesture, isTap, type Gesture } from "./pet/interaction";
@@ -43,6 +45,55 @@ let tapIndex = 0;
 let observer: ResizeObserver | undefined;
 let motionQuery: MediaQueryList;
 let hold = false;
+const openWater = computed(() => !mini.value && !native && !quiet.value && !maskError.value);
+const voyage = useSwimming(water, swimmer, spot, openWater, touch, delight);
+const { swimming, sailing, marks, route, replayable } = voyage;
+const wishes = ref(0);
+const circle = ref(false);
+watch(face, next => { if (next !== "kiss") circle.value = false; });
+
+function delight(demo: boolean) {
+  if (paused.value || playing.value || menu.value) return;
+  const lines = ["你画的圈，我偷偷换成了心。", "今天的辛苦，我帮你吹走啦！",
+    "老板来了？我装鱼，你装忙。", "这片海里，最喜欢你。"];
+  circle.value = true;
+  const line = lines[wishes.value++ % lines.length];
+  say(demo ? "这一圈，是专门游给你的。" : line, "kiss", 4300);
+  chime(820);
+}
+function cuddleKiss() {
+  if (paused.value || playing.value || menu.value || meal.value) return;
+  circle.value = false;
+  say("摸了这么久，换我亲亲你！", "kiss", 4300);
+  chime(820);
+}
+function swim() {
+  cancel();
+  fish.value?.release();
+  voyage.toggle();
+  say(swimming.value ? "你画条线，我跟着游！" : "游回来陪你啦！", "wink", 2200);
+}
+function replay() {
+  if (paused.value || meal.value || start) return;
+  voyage.replay();
+  say(replayable.value ? "这条路，我还记得！" : "看好啦，猜猜我在画什么？", "wink", 1750);
+}
+function navigate(ms: number) {
+  return voyage.step(ms, !!start || asleep.value || !!menu.value || meal.value);
+}
+function pet() {
+  touch();
+  if (swimming.value) voyage.hold();
+}
+function waterDown(e: PointerEvent) {
+  if (start || !swimming.value || playing.value || paused.value || menu.value || meal.value) return;
+  voyage.dip(e);
+}
+function waterMove(e: PointerEvent) {
+  if (paused.value) return;
+  if (e.buttons || e.pointerType !== "mouse") voyage.steer(e);
+  else fish.value?.notice(e);
+}
 
 function place(x = 0, y = 0) {
   if (!water.value || !swimmer.value) return;
@@ -53,17 +104,19 @@ function place(x = 0, y = 0) {
     y: constrain(y, space.clientHeight, pet.offsetHeight + (mini.value ? 8 : 32) + space.clientHeight * .12),
   };
 }
-function recenter() { place(); }
+function recenter() { voyage.reset(); place(); }
 function press(e: PointerEvent) {
   if (start || paused.value || !e.isPrimary || e.button !== 0 || !fish.value?.hit(e)) return;
   touch();
+  if (sailing.value) voyage.hold();
+  const pos = voyage.position();
   if (native && e.pointerType === "mouse") {
     // Native mouse gestures have one owner, even when the OS consumes pointerup.
     onPointerDown(e);
     return;
   }
   cancelWindowDrag();
-  start = { mode:"pending", id:e.pointerId, x:e.clientX, y:e.clientY, left:spot.value.x, top:spot.value.y, at:e.timeStamp };
+  start = { mode:"pending", id:e.pointerId, x:e.clientX, y:e.clientY, left:pos.x, top:pos.y, at:e.timeStamp };
   // Keep touch events on the artwork so its stroke handler still receives them.
   try { (e.target as Element).setPointerCapture(e.pointerId); }
   catch { cancel(); }
@@ -82,9 +135,11 @@ function move(e: PointerEvent) {
   if (start.mode !== "drag") return;
   dragging.value = true;
   fish.value?.release();
-  place(start.left + dx, start.top + dy);
+  if (swimming.value) voyage.hold({x:start.left + dx, y:start.top + dy});
+  else place(start.left + dx, start.top + dy);
 }
 function cancel() {
+  voyage.cancelInk();
   start = undefined;
   dragging.value = false;
   cancelWindowDrag();
@@ -109,18 +164,21 @@ function tapFish() {
   reward("pet");
 }
 function cuddle() {
+  if (swimming.value) voyage.hold();
   say("再摸一会儿嘛～", "snug", 1750);
   fish.value?.preview(false);
   reward("pet");
   chime(530);
 }
 function feed() {
+  if (swimming.value) voyage.hold();
   const { wait, earned } = reward("meal");
   if (wait) { say("我吃饱啦，" + wait + " 秒后再喂吧", "smug"); return; }
   if (bond.value.progress >= earned) say("咔嚓！小鱼粮真香～", "star");
   chime(760);
 }
 function nap() {
+  if (swimming.value) voyage.hold();
   if (asleep.value) {
     resting.value = false;
     say("睡醒啦，继续陪你！", "wink");
@@ -133,6 +191,8 @@ function nap() {
   }
 }
 function play() {
+  cancel();
+  if (sailing.value) recenter();
   playing.value = !playing.value;
   score.value = 0;
   bubble.value = { x: 20, y: 33 };
@@ -173,6 +233,7 @@ async function open(which: "faces" | "settings") {
 }
 function close() { dialog.value?.close(); menu.value = ""; }
 function select(pose: Expression) {
+  if (swimming.value) voyage.hold();
   close();
   if (pose === "sleep") { say(""); resting.value = true; }
   else express(pose);
@@ -185,6 +246,7 @@ function key(e: KeyboardEvent) {
   if (menu.value || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === "Escape") {
     if (playing.value && !paused.value) play();
+    else if (swimming.value && !paused.value) swim();
     else if (popup.value) leave();
   }
   if (e.code === "Space" && e.target === current.value.document.body) { e.preventDefault(); pause(); }
@@ -206,9 +268,8 @@ async function quit() {
 }
 function updateLayout() {
   if (!native) mini.value = motionQuery.matches;
-  recenter();
 }
-watch(() => profile.size, () => nextTick(recenter));
+watch([mini, () => profile.size], () => nextTick(recenter));
 function setupScreen() {
   motionQuery = current.value.matchMedia("(max-width: 480px) and (max-height: 510px)");
   updateLayout();
@@ -225,7 +286,10 @@ function detach(target: Window) {
 watch(current, (_, previous) => { detach(previous); setupScreen(); }, {flush:"post"});
 onMounted(() => {
   setupScreen();
-  observer = new ResizeObserver(recenter);
+  observer = new ResizeObserver(() => {
+    place(spot.value.x, spot.value.y);
+    if (sailing.value) voyage.resize();
+  });
   if (water.value) observer.observe(water.value);
 });
 onBeforeUnmount(() => {
@@ -237,7 +301,7 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="popup" class="return"><Glyph icon="fish"/><span>{{ profile.name }}正在小窗里陪你</span><button class="done" @click="leave">带回海湾</button></div>
   <Teleport :disabled="!popup" :to="popup?.document.body ?? 'body'">
-  <main :class="['bay', 'theme'+profile.theme, { mini, native, paused, quiet, playing, resting:asleep }]">
+  <main :class="['bay', 'theme'+profile.theme, { mini, native, paused, quiet, playing, sailing, resting:asleep }]">
     <Lagoon v-if="!native" />
     <header class="top">
       <button type="button" class="identity" aria-label="查看亲密度与设置" @click="open('settings')">
@@ -256,31 +320,47 @@ onBeforeUnmount(() => {
         <button v-if="native" aria-label="退出摸鱼" @click="quit"><Glyph icon="close"/></button>
       </div>
     </header>
-    <div ref="water" class="water" @pointermove.self="fish?.notice($event)" :style="{ '--size':profile.size, '--x':spot.x+'px', '--y':spot.y+'px' }">
+    <div ref="water" class="water" @pointerdown="waterDown" @pointermove.self="waterMove"
+      @pointerup.self="voyage.finish" @pointercancel.self="voyage.finish" @lostpointercapture.self="voyage.finish"
+      :style="{ '--size':profile.size, '--x':spot.x+'px', '--y':spot.y+'px' }">
+      <svg v-if="route" class="wake" aria-hidden="true">
+        <polyline :points="route" stroke="#12578035" stroke-width="7"/>
+        <polyline :points="route" stroke="#efffff" stroke-width="4" stroke-dasharray="1 10"/>
+        <polyline :ref="el => { voyage.ribbon.value = el as SVGPolylineElement | undefined }" :points="route" pathLength="1" stroke="#fff3a6" stroke-width="3.5" stroke-dasharray="0 1"/>
+      </svg>
+      <i v-for="(mark,i) in marks" :key="mark.id" class="pearl-trail" aria-hidden="true"
+        :class="{ ripple:!i }" :style="{ left:'calc(50% + '+mark.x+'px)', top:'calc(var(--anchor) + '+mark.y+'px)' }"></i>
       <div ref="swimmer" class="swimmer" :class="petMotion"
         @pointerdown="press" @pointermove.capture="move" @pointercancel="endGesture" @pointerup="lift" @lostpointercapture="endGesture">
         <div class="drift">
           <Fish ref="fish" :screen="popup" companion :name="profile.name" :face="face" :quiet="quiet" :frozen="paused" :eating="meal"
-            @reaction="reaction = $event" @stroke="stroke" @touch="touch" @unavailable="maskError=true">
+            :navigate="sailing ? navigate : undefined" @delight="cuddleKiss"
+            @reaction="reaction = $event" @stroke="stroke" @touch="pet" @unavailable="maskError=true">
             <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
           </Fish>
         </div>
         <span v-if="gain" class="reward"><Glyph icon="heart"/>+{{ gain }}</span>
-        <span v-if="face==='kiss'" class="kiss-heart"><Glyph icon="heart" /></span>
+        <Pearls v-if="face==='kiss' && !quiet" :key="wishes" :class="{ 'pearl-ring':circle && swimming }"/>
+        <span v-else-if="face==='kiss'" class="kiss-heart"><Glyph icon="heart" /></span>
         <span v-if="asleep" class="snore" aria-hidden="true">z Z</span>
       </div>
       <span v-if="message" class="words" :class="{ moving:!playing && !mini }" role="status">{{ message }}</span>
       <button v-if="playing" :disabled="paused" class="bubble" :style="{ left:bubble.x+'%', top:bubble.y+'%' }" aria-label="戳泡泡" @click="pop"></button>
     </div>
     <footer>
-      <nav class="dock" aria-label="互动">
+      <button v-if="swimming" class="replay" :disabled="paused || meal" @click="replay">
+        <Glyph :icon="replayable ? 'replay' : 'heart'"/>{{ replayable ? "再游一遍" : "游个爱心" }}
+      </button>
+      <nav class="dock" :class="{wide:openWater}" aria-label="互动">
         <button :disabled="paused || playing" @click="cuddle"><Glyph icon="hand"/>摸摸</button>
         <button :disabled="paused || playing" @click="feed"><Glyph icon="food"/>喂食</button>
+        <button v-if="openWater" :disabled="paused || playing" :aria-pressed="swimming" :class="{active:swimming}" @click="swim"><Glyph :icon="swimming?'anchor':'swim'"/>{{ swimming ? "靠岸" : "游泳" }}</button>
         <button :disabled="paused" :class="{active:playing}" @click="play"><Glyph icon="play"/>{{ playing ? "结束" : "泡泡" }}</button>
         <button :disabled="paused || playing" @click="nap"><Glyph :icon="asleep?'wake':'sleep'"/>{{ asleep ? "唤醒" : "小憩" }}</button>
         <button :disabled="paused" @click="open('faces')"><Glyph icon="faces"/>表情</button>
       </nav>
-      <p class="hint" v-if="!mini">{{ maskError ? "暂时无法识别鱼身，请使用上方按钮" : playing ? "点亮水里的五颗大泡泡" : "轻划鱼身来抚摸" }}<template v-if="!maskError && !playing"> · <span class="mouse-help">按住拖动换位置</span><span class="touch-help">长按半秒再拖动</span></template></p>
+      <p class="hint" v-if="swimming">在空白水面画线带路 · 画个圈有惊喜</p>
+      <p class="hint" v-else-if="!mini">{{ maskError ? "暂时无法识别鱼身，请使用上方按钮" : playing ? "点亮水里的五颗大泡泡" : "轻划鱼身来抚摸" }}<template v-if="!maskError && !playing"> · <span class="mouse-help">按住拖动换位置</span><span class="touch-help">长按半秒再拖动</span></template></p>
     </footer>
     <dialog ref="dialog" @close="menu=''" @click.self="close" aria-labelledby="panel-title">
       <section>
@@ -301,7 +381,8 @@ onBeforeUnmount(() => {
           <div class="row"><b>鱼色</b><button class="chip" v-for="(item,i) in coats" :key="item" :aria-pressed="profile.coat===i" @click="profile.coat=i">{{ item }}</button></div>
           <div class="row"><b>大小</b><button class="chip" v-for="(item,i) in [0.8,1,1.12]" :key="item" :aria-pressed="profile.size===item" @click="profile.size=item">{{ ['小','中','大'][i] }}</button></div>
           <div class="row"><b>减少动态</b><button class="chip" :disabled="reduced" :aria-pressed="quiet" @click="profile.quiet=!profile.quiet">{{ reduced?'跟随系统':quiet?'已开启':'已关闭' }}</button></div>
-          <p>{{ native ? '鼠标轻扫抚摸，按住鱼身拖动窗口。图钉可切换置顶。' : '鼠标移过或手指轻划来抚摸。按住鱼身拖动，手机上请先长按半秒。' }}每分钟可喂食一次。</p>
+          <p>{{ native ? '鼠标轻扫抚摸，按住鱼身拖动窗口。图钉可切换置顶。' : '鼠标移过或手指轻划来抚摸。按住鱼身拖动，手机上请先长按半秒。' }}每分钟可喂食一次。{{ quiet ? '减少动态时暂停游泳和气泡特效。' : '连续轻抚三秒还有小惊喜。' }}</p>
+          <p v-if="openWater">点「游泳」后，在空白水面按住滑动来带路。画一个圈，看看团团会回送什么。点「靠岸」就回到原位。</p>
           <p v-if="!stored" role="alert">当前无法保存，下次打开可能丢失进度。</p>
           <div class="row"><button v-if="!native" class="chip" @click="recenter();close()">回到中央</button><button class="done" @click="saveName();close()">完成</button></div>
         </template>

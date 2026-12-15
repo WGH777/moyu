@@ -52,6 +52,7 @@ export function createLayeredMotion() {
     direction = dx / distance;
     stroke = at;
     if (velocity >= 900 && at - surprise > 1000) surprise = at;
+    return true;
   }
 
   function leave() {

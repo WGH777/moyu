@@ -28,3 +28,17 @@ export function gesture(mode: Gesture, mouse: boolean, distance: number, age: nu
 export function isTap(mode: Gesture, mouse: boolean, distance: number, age: number) {
   return mode === "pending" && distance <= dragThreshold && (mouse || age < longPressMs);
 }
+
+// A kiss is a response to sustained stroking, independent of bond cooldowns.
+// A quiet hand, a long gap or an explicit release ends this particular stroke.
+export function createCuddle() {
+  let last = -Infinity, since = 0;
+  function sample(ms: number) {
+    if (ms - last > 260 || ms < last) since = ms;
+    last = ms;
+    if (ms - since < 3000) return false;
+    since = Infinity;
+    return true;
+  }
+  return { sample, end: () => { last = -Infinity; } };
+}

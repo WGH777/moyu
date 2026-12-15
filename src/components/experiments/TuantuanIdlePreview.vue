@@ -3,15 +3,18 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createLayeredMotion, type Reaction } from "./layeredMotion";
 import original from "../../assets/fish/tuantuan-cropped.png";
 
+import { createCuddle } from "../../pet/interaction";
+import { swimJoints, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
 import { flexibleFin, finMargin } from "../../pet/finMotion";
 import { createPerformance, joints } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
 import { blinkAt, inside, type Face } from "../../pet/life";
 
 const props = withDefaults(defineProps<{
+  navigate?: (ms: number) => SwimPose | undefined;
   screen?: Window; companion?: boolean; face?: Face; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
 }>(), { face: "normal", name: "团团" });
-const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; unavailable: [] }>();
+const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; delight: []; unavailable: [] }>();
 const sleeping = computed(() => props.face === "sleep");
 const visibleFace = computed(() => {
   if (props.face !== "normal") return props.face;
@@ -40,6 +43,10 @@ const parts = [
     path: "M0 0 H558 L581 275 C752 286 892 421 947 564 C1027 649 963 719 932 824 Q917 888 876 930 Q814 839 658 909 L618 921 Q614 1005 642 1057 L633 1128 H174 L175 973 Q229 931 222 849 Q118 796 97 710 H0 Z" },
 ] as const;
 type Part = typeof parts[number];
+const contact = createCuddle();
+const paths = new Map(parts.map(p => [p.name, new Path2D(p.path)]));
+const transforms = new Map<Part["name"], PartTransform>();
+let trunk: PartTransform | undefined;
 const tiles = new Map<Part["name"], HTMLCanvasElement>();
 const fins = new Map<Part["name"], ReturnType<typeof flexibleFin>>();
 function position(part: Part) {
@@ -62,7 +69,7 @@ function assemble(img: HTMLImageElement) {
     ctx.save();
     const margin = finMargin[part.name];
     ctx.translate(-x, margin - y);
-    ctx.clip(new Path2D(part.path));
+    ctx.clip(paths.get(part.name)!);
     ctx.drawImage(img, 0, 0);
     ctx.restore();
     if (margin) fins.set(part.name, flexibleFin(ctx, part.pivot[0] - x, part.name === "left" ? -1 : 1, margin));
@@ -167,14 +174,32 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
   const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating);
   const bones = joints(pose, phase, input);
   const reset = still || assembly.value;
+  const swim = !reset && props.navigate?.(dt);
+  const turn = swim ? swim.turn : 0;
+  if (swim) {
+    swimJoints(bones, swim);
+    input.lookX += 3.4 * swim.gazeX;
+    input.lookY += 2.6 * swim.gazeY;
+    if (Math.abs(swim.gazeX) + Math.abs(swim.gazeY) > .005) input.settled = false;
+  }
+  trunk = swim ? { x:245 * turn, y:-bones.lift, rotate:bones.roll,
+    sx:1 - bones.stretch * .5, sy:1 + bones.stretch } : undefined;
   if (body.value) body.value.style.transform = reset ? "" :
-    `translateY(${-100 * bones.lift / 1128}%) rotate(${bones.roll}deg) scale(${1 - bones.stretch * .5},${1 + bones.stretch})`;
+    `translate(${24500 * turn / 1311}%,${-100 * bones.lift / 1128}%) rotate(${bones.roll}deg) scale(${1 - bones.stretch * .5},${1 + bones.stretch})`;
   for (const [name, tile] of tiles) {
     if (name === "torso") continue;
     const angle = bones[name];
     fins.get(name)?.(angle, clock, reset);
     const stretch = name === "tail" ? angle * .005 : angle * .003;
-    tile.style.transform = reset ? "" : `rotate(${angle}deg) scale(${1 + stretch},${1 - stretch * .55})`;
+    // The tail passes behind the body as the fish banks. Keep the face
+    // full size and let the dorsal fin follow the rotating tail root.
+    const shift = name === "tail" ? -800 : name === "dorsal" ? -245 : 0;
+    const x = shift * turn, y = (name === "tail" ? -253 : name === "dorsal" ? 102 : 0) * turn;
+    const sx = (1 + stretch) * (name === "tail" ? Math.cos(Math.PI * turn) : 1);
+    const sy = (1 - stretch * .55) * (name === "tail" ? 1 - .31 * Math.sin(Math.PI * turn) : 1);
+    if (swim) transforms.set(name, {x,y,rotate:angle,sx,sy});
+    tile.style.transform = reset ? "" :
+      `translate(${100 * x / tile.width}%,${100 * y / tile.height}%) rotate(${angle}deg) scale(${sx},${sy})`;
   }
   calmTime = face === "normal" && input.settled && input.mood === "relaxed" && blink === 1
     ? calmTime + Math.min(dt, 50) : 0;
@@ -182,6 +207,7 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
 }
 
 function leave() {
+  contact.end();
   quietSample = undefined;
   if (demo) return;
   motion.leave();
@@ -189,6 +215,7 @@ function leave() {
 }
 
 function release() {
+  contact.end();
   quietSample = undefined;
   demo = undefined;
   motion.release();
@@ -200,7 +227,17 @@ function hit(event: Pick<PointerEvent, "clientX" | "clientY">) {
   const box = artwork.value.getBoundingClientRect();
   const u = (event.clientX - box.left) / box.width;
   const v = (event.clientY - box.top) / box.height;
-  if (inside(mask, u, v)) return { u, v };
+  if (!trunk) return inside(mask, u, v) ? {u,v} : undefined;
+  // Reuse the artwork mask and clips in their local spaces. A tail that
+  // has swung to the other side can be touched at its visible position.
+  const point = unproject({x:u * 1311, y:v * 1128}, [540,625], trunk);
+  const ctx = tiles.get("torso")?.getContext("2d");
+  if (!point || !ctx) return;
+  for (const part of parts) {
+    const p = part.name === "torso" ? point : unproject(point, part.pivot, transforms.get(part.name)!);
+    if (p && inside(mask, p.x / 1311, p.y / 1128)
+      && ctx.isPointInPath(paths.get(part.name)!, p.x, p.y)) return {u,v};
+  }
 }
 function beginStroke(clientX: number, clientY: number, at: number) {
   const point = hit({clientX, clientY});
@@ -242,7 +279,8 @@ function move(event: PointerEvent) {
     return;
   }
   if (demo) release();
-  motion.move(26 + u * 228, 27 + v * 196, event.timeStamp + (host.performance.timeOrigin - performance.timeOrigin));
+  const at = event.timeStamp + (host.performance.timeOrigin - performance.timeOrigin);
+  if (motion.move(26 + u * 228, 27 + v * 196, at) && contact.sample(at)) emit("delight");
   schedule();
 }
 
@@ -256,6 +294,7 @@ function preview(fast: boolean) {
 }
 
 function stop() {
+  contact.end();
   host.cancelAnimationFrame(frame);
   frame = lastFrame = 0;
   host.clearTimeout(blinkTimer);
