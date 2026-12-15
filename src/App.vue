@@ -366,6 +366,7 @@ onBeforeUnmount(() => {
         <span v-if="gain" class="reward"><Glyph icon="heart"/>+{{ gain }}</span>
         <Pearls v-if="actingFace==='kiss' && !quiet" :key="wishes" :class="{ 'pearl-ring':circle && swimming }"/>
         <span v-else-if="actingFace==='kiss'" class="kiss-heart"><Glyph icon="heart" /></span>
+        <span v-if="actingFace==='embrace'" class="hug-sign" aria-hidden="true"><Glyph icon="heart"/><Glyph icon="heart"/></span>
         <span v-if="asleep" class="snore" aria-hidden="true">z Z</span>
       </div>
       <span v-if="message && !listening" class="words" :class="{ moving:!playing && !mini }" role="status">{{ message }}</span>

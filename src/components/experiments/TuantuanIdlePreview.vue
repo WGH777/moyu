@@ -37,10 +37,12 @@ const parts = [
     path: "M1014 407 L1078 240 H1311 V1128 H918 L886 977 L872 928 L836 891 L909 545 Z" },
   { name: "dorsal", pivot: [824,407], box: [490,0,570,610],
     path: "M546 0 H1052 L1043 422 Q1037 584 920 603 L497 319 Z" },
+  // Keep the painted shoulder behind the cheek. The uncovered edge otherwise
+  // opens a gap where the pectoral fins fold in during a long embrace.
   { name: "left", pivot: [204,850], box: [0,690,242,327],
-    path: "M0 694 L135 703 Q166 786 235 828 L224 935 L177 984 L154 1011 H0 Z" },
-  { name: "right", pivot: [645,935], box: [590,828,320,300],
-    path: "M606 913 C735 861 839 840 899 949 L897 1128 H641 L622 1056 Q596 986 606 913 Z" },
+    path: "M0 694 L185 703 Q221 734 235 828 L224 935 L177 984 L154 1011 H0 Z" },
+  { name: "right", pivot: [645,935], box: [590,754,320,374],
+    path: "M606 913 Q689 780 823 766 Q852 878 899 949 L897 1128 H641 L622 1056 Q596 986 606 913 Z" },
   { name: "torso", pivot: [540,625], box: [0,0,1020,1128],
     path: "M0 0 H558 L581 275 C752 286 892 421 947 564 C1027 649 963 719 932 824 Q917 888 876 930 Q814 839 658 909 L618 921 Q614 1005 642 1057 L633 1128 H174 L175 973 Q229 931 222 849 Q118 796 97 710 H0 Z" },
 ] as const;

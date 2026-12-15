@@ -2,6 +2,23 @@
 
 分支 `feature/tuantuan-layered-response` · [草稿 PR #4](https://github.com/WGH777/moyu/pull/4)
 
+## 2026-12-15 · 拥抱与对话收起
+
+基于 [a69bdec](https://github.com/WGH777/moyu/commit/a69bdec279c2ed4431aae270173b4da77ed3e9b6)。[对话收起](https://github.com/WGH777/moyu/commit/088e50217f586030b8594b9afa667976cefe83bb) 独立提交。以下为开发检查。
+
+| 环境 | 结果和范围 |
+| --- | --- |
+| Linux、Node 24.24.0、pnpm 11.25.0 | 对话收起后 65 项测试通过，加入拥抱后 72 项通过。类型检查、Web 与离线构建、差异格式检查通过。 |
+| 自动化 | 覆盖失焦、切换窗口、按键重复、模拟选词、否定和改口、只听不追问、安静拥抱与松开、无奖励和存档。模拟闭眼后的连续 600 帧检查脸部重绘条件，未测 CPU 或实际帧率。 |
+| Chrome 本地 HTTP | 在 390×824、320×620 和 340×390 的页面中抽查界面。核查面试话题、只听、换行、Esc、切换焦点后手动恢复、安静拥抱、松开和结束后重开。修正右胸鳍根部遮罩后，另复查金橘在 390 宽度展开和合鳍的画面。 |
+| 待实测 | Windows 10 与 11 原生拖动、透明区域、焦点、小窗切换、中文输入法、实体触屏、长时间资源开销。Linux 环境无法执行 Windows 实机验收。未运行 Windows CI。 |
+
+本次改动包括以下文件。
+
+- 页面与角色涉及 `src/App.vue`、`src/components/experiments/TuantuanIdlePreview.vue`、`src/pet/FaceLayer.vue`、`src/pet/choreography.ts`、`src/pet/closedFace.ts`、`src/pet/shore.css`。
+- 陪伴涉及 `src/pet/ListeningPanel.vue`、`src/pet/conversationCues.ts`、`src/pet/listening.ts`、`src/pet/listeningWords.ts`、`src/pet/listeningMotion.ts`、`src/pet/useCompanion.ts`、`src/pet/useConversationPrivacy.ts`。
+- 测试和记录涉及 `tests/company.test.mjs`、`tests/conversationPrivacy.test.mjs`、`tests/embrace.test.mjs`、`README.md`、`docs/COMPANION_QA.md` 和 `docs/security/reviews/tuantuan-companion.md`。
+
 ## 2026-12-15 · 本地陪伴、游泳和配色
 
 基于 [b408902](https://github.com/WGH777/moyu/commit/b408902527b991333882e00c08796db8b364b1d2)。[游泳和长抚摸](https://github.com/WGH777/moyu/commit/c530f9b2fcdfac7573889ca5445cd0efa26a0ee4) 独立提交。本节记录开发检查，未发布新体验版。此前的实测记录仅适用于各自版本。

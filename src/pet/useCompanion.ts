@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, type ComputedRef } from "vue";
 import { care, growth, idleAt, restore, storageKey, stories, type Face, type Expression } from "./life.ts";
 import { responsePose, settlingPose } from "./listeningMotion.ts";
-import type { Action } from "./listening";
+import type { PerformanceCue } from "./listening";
 import type { Moment } from "./bayStories";
 import { createPlayClock } from "./interaction.ts";
 import type { Reaction } from "../components/experiments/layeredMotion";
@@ -42,13 +42,13 @@ export function useCompanion(current: ComputedRef<Window>) {
     return "";
   });
   const clock = createPlayClock();
-  const company = ref<Action>();
+  const company = ref<PerformanceCue>();
   const reactionAge = ref(0);
   const listening = computed(() => !!company.value);
   const actingFace = computed(() => company.value
     ? responsePose(company.value,reactionAge.value,quiet.value) : settling.value ?? face.value);
   let reactedAt = 0;
-  function accompany(action?:Action) {
+  function accompany(action?:PerformanceCue) {
     touch();
     shown.value = "normal";
     line.value = "";

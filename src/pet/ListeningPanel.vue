@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, watch } from "vue";
-import { listen, feelings, modes, type Action, type Answer, type Feeling, type Input, type Mode } from "./listening";
+import { listen, feelings, modes, performanceCue, type PerformanceCue, type Answer, type Feeling, type Input, type Mode } from "./listening";
 import { asksForStory, storyFor, type Moment } from "./bayStories";
 import { useConversationPrivacy } from "./useConversationPrivacy";
 import Glyph from "./Glyph.vue";
 
 const props = defineProps<{ name:string; paused:boolean; moment:Moment; host:Window }>();
-const emit = defineEmits<{ act:[action:Action]; close:[] }>();
+const emit = defineEmits<{ act:[action:PerformanceCue]; close:[] }>();
 const mode = ref<Mode>("auto");
 const field = ref<HTMLTextAreaElement>();
 const answer = shallowRef<Answer>();
@@ -14,6 +14,7 @@ const tale = shallowRef<ReturnType<typeof storyFor>>();
 const ending = ref("");
 const draft = ref("");
 const thought = computed(()=>answer.value?.thought);
+const holding = computed(()=>!!thought.value?.holding);
 const hush = computed(()=>thought.value?.action==="hush");
 const safety = computed(()=>thought.value?.action==="safety");
 const low = computed(()=>!!thought.value && !["unsure","glad","lighter"].includes(thought.value.feeling));
@@ -29,7 +30,7 @@ function focusField() {
 function resumePanel() {
   if (props.paused || !reveal()) return;
   // Do not replay an earlier joke or celebration on return.
-  emit("act",hush.value ? "hush" : safety.value ? "safety" : "listen");
+  emit("act",holding.value ? "hug" : hush.value ? "hush" : safety.value ? "safety" : "listen");
   void nextTick(focusField);
 }
 function tell() {
@@ -50,7 +51,7 @@ function prefer(choice:Mode) {
     tale.value = undefined;
     ending.value = "";
     emit("act","listen");
-  } else if (choice === mode.value) return;
+  } else if (choice === mode.value && !holding.value) return;
   mode.value = choice;
   if (!draft.value.trim() && thought.value) respond({type:"reframe"});
 }
@@ -62,7 +63,7 @@ function respond(input:Input) {
   if (input.type==="say") draft.value = "";
   answer.value = reply;
   mode.value = reply.thought.mode;
-  emit("act",reply.thought.action);
+  emit("act",performanceCue(reply.thought));
   if (input.type==="resume" || input.type==="say") void nextTick(focusField);
 }
 function send() {
@@ -92,7 +93,10 @@ onBeforeUnmount(()=>{draft.value="";answer.value=undefined;});
     </div>
     <button v-if="covered && !paused" class="again" @click="resumePanel">继续聊</button>
     <fieldset v-else-if="!paused">
-      <button v-if="hush" class="again" @click="respond({type:'resume'})">我想说话了</button>
+      <div v-if="hush" class="hush-actions">
+        <button v-if="holding" class="again" @click="respond({type:'release'})">松开</button>
+        <button class="again" @click="respond({type:'resume'})">我想说话了</button>
+      </div>
       <template v-else>
         <p class="reply" role="status" aria-live="polite" aria-atomic="true">{{ ending || tale?.opener || answer?.words || prompt }}</p>
         <div class="feedback" v-if="safety">
@@ -116,6 +120,9 @@ onBeforeUnmount(()=>{draft.value="";answer.value=undefined;});
           </div>
           <div class="modes" role="group" aria-label="接下来希望团团怎么回应">
             <button v-for="(label,id) in modes" :key="id" :aria-pressed="mode===id" @click="prefer(id)">{{ label }}</button>
+            <button class="hug" :aria-pressed="holding" @click="respond({type:holding?'release':'hug'})">
+              <Glyph icon="heart"/>{{ holding ? "松开" : "抱抱" }}
+            </button>
             <button class="stay" @click="respond({type:'quiet'})">静静陪我</button>
           </div>
           <form @submit.prevent="send" autocomplete="off">
@@ -144,7 +151,13 @@ fieldset {padding:0;border:0;margin:0;min-width:0}
 .modes {display:flex;gap:5px}
 .modes button,.feedback button,.again,.feedback label {position:relative;min-height:34px;flex:1;background:#e4f3f2;border-radius:12px;color:#2f5e6f;font-size:14px;font-weight:620;white-space:nowrap}
 .modes button[aria-pressed=true] {background:#176d72;color:white}
-.modes .stay {background:#ffe8d2;color:#7c4129;flex:1.55}
+.modes .stay {background:#ffe8d2;color:#7c4129;flex:1.74}
+.modes .hug {background:#ffe4e3;color:#923852;flex:1.42}
+.modes .hug[aria-pressed=true] {background:#a83859;color:white}
+.modes .hug svg {width:17px;height:17px}
+.hush-actions{display:flex;justify-content:center;gap:10px}
+.hush-actions .again{flex:0 0 auto;margin:10px 0 0}
+@media(max-width:430px){.modes .hug{flex:1.05}.modes .hug svg{display:none}}
 .feedback {margin:0 0 8px;gap:6px}
 .feedback label,.feedback button {display:flex;align-items:center;justify-content:center;flex:0 1 auto;padding:0 10px;background:#fff0d5;color:#7c5127}
 .feedback label {gap:7px;background:#d8f0f8;color:#2a5a70}

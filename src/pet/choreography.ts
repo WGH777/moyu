@@ -1,7 +1,7 @@
 import type { Face } from "./life";
 import type { createLayeredMotion } from "../components/experiments/layeredMotion";
 
-export type ActingFace = Face | "attentive" | "tender" | "still" | "nod";
+export type ActingFace = Face | "attentive" | "tender" | "still" | "nod" | "embrace";
 export type Stroke = ReturnType<ReturnType<typeof createLayeredMotion>["step"]>;
 
 // Artwork units. Positive bend lifts both mouth corners. The two lids can lead
@@ -9,7 +9,7 @@ export type Stroke = ReturnType<ReturnType<typeof createLayeredMotion>["step"]>;
 const neutral = {
   far: 1, near: 1, arch: 1, brow: 0, glance: 0, blush: 0,
   width: 35, gape: 76, bend: 14, pout: 0, star: 0, tears: 0, spiral: 0,
-  roll: 0, lift: 0, fan: 0, slow: 0, squash: 0,
+  roll: 0, lift: 0, fan: 0, slow: 0, squash: 0, curl: 0,
 };
 export type Pose = typeof neutral;
 const keys = Object.keys(neutral) as (keyof Pose)[];
@@ -18,6 +18,7 @@ const poses: Record<ActingFace, Partial<Pose>> = {
   attentive: { near:1.02, far:1, roll:-4, width:26, gape:17, bend:7, fan:3, lift:13, slow:.26 },
   nod: { near:1, far:1, roll:-3, width:28, gape:11, bend:6, fan:3, lift:10, slow:.38 },
   tender: { near:.81, far:.84, roll:3, brow:.34, width:40, gape:1, bend:16, blush:.56, slow:.52, lift:8 },
+  embrace: { near:0, far:0, roll:-6, width:45, gape:0, bend:24, blush:.85, slow:.83, lift:-15, curl:1 },
   still: { near:.67, far:.71, roll:-2, width:33, gape:0, bend:12, blush:.24, slow:.84, fan:-2 },
   joy: { far: 0, near: 0, arch: -1, width: 60, gape: 101, bend: 29, blush: .84, roll: 3, fan: 4 },
   snug: { far: 0, near: 0, width: 47, gape: 0, bend: 31, blush: .72, roll: 4, lift: 19 },
@@ -52,12 +53,29 @@ const nuzzle = [0, 0, 140, 1, 340, .13, 500, 1, 700, 0];
 const yawn = [0, .12, 780, 1, 1380, .94, 2250, .05];
 const bites = [0, 0, 310, 0, 435, 1, 575, 0, 735, 1, 875, 0, 1035, 1, 1200, 0];
 const bounce = [0, 0, 120, -25, 340, 55, 620, -9, 840, 27, 1170, 0];
+const fold = [0,0,270,-.54,525,-.25,1060,1,1270,.87,1580,1];
+const lean = [0,0,300,18,1100,-27,1540,-14];
+const lids = [0,.96,285,1.04,830,0];
 const nod = [0, 0, 280, -2, 610, 4, 1000, 0];
 const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period);
 
 function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
   Object.assign(p, neutral, poses[face]);
   switch (face) {
+    case "embrace": {
+      // Reach, close the eyes and tuck both fins. Then keep the hold alive
+      // with a small slow breath, without replaying the approach.
+      const breath = wave(ms - 1400, 4300);
+      p.curl = curve(ms,fold);
+      p.near = curve(ms,lids);
+      p.far = curve(ms-65,lids);
+      p.roll = -6*p.curl + 1.3*breath;
+      p.fan = 2.3*breath;
+      p.lift = curve(ms,lean) + 8*breath;
+      p.squash = -.024*p.curl + .008*breath;
+      p.blush = .38 + .46*Math.max(0,p.curl);
+      break;
+    }
     case "nod": {
       const dip = curve(ms,[0,0,285,1,560,0,725,.38,960,0]);
       p.lift -= 40* dip; p.roll += 5*dip; p.fan += 4*dip;
@@ -148,6 +166,8 @@ export function createPerformance() {
   for (const key of keys) speed[key] = 0;
 
   function integrate(face: ActingFace, dt: number, still: boolean, eating: boolean) {
+    // A pose change without elapsed time must preserve the spring exactly.
+    if (dt === 0 && !still) return;
     elapsed += dt;
     clock += dt;
     if (still) Object.assign(target, neutral, poses[face]);
@@ -201,10 +221,10 @@ export function joints(p: Pose, phase: number, input: Stroke) {
   const breath = wave(phase, 3400);
   const fan = p.fan + 3.9 * stroke(0);
   return {
-    left: input.left * .72 + fan,
-    right: input.right * .65 - (p.fan + 4.6 * stroke(104)),
+    left: input.left * .72 + fan - p.curl*21,
+    right: input.right * .65 - (p.fan + 4.6 * stroke(104)) + p.curl*25,
     dorsal: -input.tail * .2 + 1.9 * wave(phase - 80, 2700) + .2 * fan,
-    tail: input.tail * .55 + 3.6 * wave(phase - 215, 2700) - 1.9 * stroke(260),
+    tail: input.tail * .55 + p.curl*6 + 3.6 * wave(phase - 215, 2700) - 1.9 * stroke(260),
     roll: input.turn * 4 + p.roll + .9 * wave(phase, 2700),
     lift: input.energy * 18 + p.lift + 7 * breath,
     stretch: .009 * breath + p.squash,

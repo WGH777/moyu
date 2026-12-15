@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { closedFaceCache } from "./closedFace";
 import type { Pose, Stroke } from "./choreography";
 
 const surface = ref<HTMLCanvasElement>();
@@ -165,8 +166,10 @@ function mouth(c: Context, p: Pose) {
 }
 
 let neutralDrawn = false;
+let unchangedClosedFace = closedFaceCache();
 function init(image: HTMLImageElement) {
   layers = prepare(image);
+  unchangedClosedFace = closedFaceCache();
   neutralDrawn = false;
 }
 
@@ -175,6 +178,7 @@ function draw(p: Pose, input: Stroke, blink: number, clock: number, neutral: boo
   const c = surface.value?.getContext("2d");
   if (!c) return;
   neutralDrawn = neutral;
+  if (unchangedClosedFace(p)) return;
   c.clearRect(0, 0, 720, 600);
 
   c.drawImage(layers.skin, 0, 0);

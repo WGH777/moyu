@@ -89,3 +89,19 @@ test("认真听、静静陪伴和结束后都尊重暂停与后台，抚摸立�
   assert.equal(pet.actingFace.value,"snug");
   assert.equal(pet.moment.value,"pet");
 });
+
+test("在抱抱、收起、继续和结束之间切换，不给奖励、不写存档、也不自主入睡",async t=>{
+  const {pet,advance,writes}=mount(t);
+  for(const cue of ["hug","hush","hug"]) {
+    pet.accompany(cue);
+    pet.stroke();
+    advance(150000);
+    assert.equal(pet.actingFace.value,cue==="hug"?"embrace":"still");
+    assert.equal(pet.asleep.value,false);
+  }
+  pet.accompany();
+  await nextTick();
+  assert.equal(pet.listening.value,false);
+  assert.deepEqual({...pet.profile},fresh());
+  assert.deepEqual(writes,[]);
+});

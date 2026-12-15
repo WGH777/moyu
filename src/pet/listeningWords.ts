@@ -5,7 +5,7 @@ type Line = { hear:string; comfort:string; joke:string; cheer:string };
 // words, name a person or claim knowledge of what happened elsewhere.
 const scenes: Record<Exclude<Thought["topic"],"none">,Line> = {
   revision:{
-    hear:"又要改一轮。嗯，我听着，后来呢？",
+    hear:"原来是又要改一轮。嗯，我在听。",
     comfort:"改了又改，最磨人的是不知道哪次才算数。你花的心思，我听见了。",
     joke:"我宣布，第一版荣获本届「绕了地球一圈还是你」大奖。",
     cheer:"来回改稿挺消耗人的。每一版里都有你做过的判断，这份功夫还在你身上。",
@@ -23,13 +23,13 @@ const scenes: Record<Exclude<Thought["topic"],"none">,Line> = {
     cheer:"撑到现在已经很费劲了。今天做完的那部分，值得你好好给自己记一笔。",
   },
   deadline:{
-    hear:"一边要做，一边还有人等。最让你挂心的是哪一块？",
+    hear:"一边要做，一边还有人等。我在听，不催你。",
     comfort:"时间一直在追，脑子也很难歇一会儿吧。在我这儿，你可以慢半拍。",
     joke:"海湾刚发了通知，所有标着「紧急」的事，请先排队领号。",
     cheer:"把眼前最小的那一步认出来就够了。走一小步，我给你摆一次尾巴。",
   },
   ignored:{
-    hear:"想说的话落了空，挺不好受的。你刚才最希望有人听到什么？",
+    hear:"想说的话落了空。我把别的声音调小一点，听你说。",
     comfort:"想被认真听一听，很正常。话没说完也没关系，我在这儿。",
     joke:"我的回信比气泡还快。啵，已读。啵啵，很在意。",
     cheer:"有没有及时得到回应，决定不了你的话值不值得听。你愿意开口，已经很勇敢。",
@@ -40,8 +40,14 @@ const scenes: Record<Exclude<Thought["topic"],"none">,Line> = {
     joke:"申请撤回对自己的差评。评委团只有一条鱼，它投了反对票。",
     cheer:"你愿意把挫败说出来，已经迈了一步。一次没做好，和下次还能做好，可以同时成立。",
   },
+  setback:{
+    hear:"等到了一个不太想听见的结果。嗯，我在听。",
+    comfort:"准备了那么久，等到这个结果，心里空了一块吧。今天先不用急着复盘。",
+    joke:"本鱼申请给「下次一定」四个字放一天假。今天它们不许来烦你。",
+    cheer:"结果只有短短几个字。你之前一点点练会的那些东西，还在你手里。",
+  },
   test:{
-    hear:"这件事好像在你心里占了不少地方。你一直在想哪一段？",
+    hear:"这件事好像在你心里占了不少地方。我听着。",
     comfort:"越在乎，心里越容易打鼓。我陪你在岸边待一会儿。",
     joke:"我替你预演了一次，开场白只说了一个「咕」。接下来的发挥就交给你啦。",
     cheer:"紧张也能上场。把第一句话说出来，后面一句一句来，我给你摇小旗。",
@@ -72,12 +78,25 @@ const cheer:Record<Feeling,string> = {
 
 export function chooseWords(t:Thought) {
   const i=t.variant;
+  if (t.holding) {
+    if (t.mode==="hear") return "嗯。抱抱，我在听。";
+    if (t.feeling==="glad") return "抱住啦！你的开心好像会冒泡，挠得我痒痒的。";
+    if (t.feeling==="tired") return "肩膀借你靠。今天剩下的力气，就留给自己吧。";
+    if (t.feeling==="hurt") return "小鱼鳍给你搭着。那口忍了很久的气，在这里可以慢慢松下来。";
+    return ["来，抱住了。可以什么都不说。","嗯，再贴近一点。小铃铛也安静了。","还在呢。想抱多久都可以。"][i];
+  }
+  if (t.mode==="hear") {
+    if (t.gentler) return "嗯，还是不好受。我在听。";
+    if (t.recovering) return "嗯，听见了。我陪你慢慢来。";
+    if (t.topic!=="none" && i===0) return scenes[t.topic].hear;
+    return ["嗯，我在听。你慢慢说。","听见了，我在这儿。","嗯。说到哪里都可以。"][i];
+  }
+  if (t.feeling==="unsure" && t.action==="comfort") return "我游近一点，陪你靠一会儿。话没说完也没关系。";
   if (t.gentler) return ["嗯，还不好受。那我就把鱼鳍收好，陪你坐一会儿。",
     "还很难受啊。你不需要给我一个好转的答案。","嗯，我在这儿。你愿意的话，下一句也慢慢说。"][i];
   if (t.recovering && t.feeling==="lighter") return "刚才那股劲儿松了一点呀。咱们就在这儿缓一缓，不急着往前赶。";
   if (t.topic!=="none" && i===0 && t.action!=="celebrate" && t.feeling!=="lighter") {
     const scene=scenes[t.topic];
-    if (t.action==="listen") return scene.hear;
     if (t.action==="grumble") return scene.joke;
     if (t.action==="boost") return scene.cheer;
     return scene.comfort;

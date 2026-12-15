@@ -176,3 +176,12 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
   .row b,.row label{width:56px}
   .row{gap:5px}.coat{gap:2px}.coat i{width:12px;height:12px}
 }
+
+.hug-sign{position:absolute;inset:0;pointer-events:none}
+.hug-sign svg{position:absolute;left:1%;top:23%;width:13%;height:auto;transform:rotate(-17deg);filter:drop-shadow(0 2px 3px #94244038);animation:snuggle 1.3s ease-out both}
+.hug-sign svg+svg{left:14%;top:16%;width:7%;transform:rotate(14deg);animation-delay:.32s}
+@keyframes snuggle{
+  0%,29%{opacity:0;translate:0 95%;scale:.44}
+  72%{opacity:1;translate:0 -8%;scale:1.12}
+  100%{opacity:1;translate:0;scale:1}
+}

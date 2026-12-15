@@ -1,9 +1,10 @@
-import type { Action } from "./listening.ts";
+import type { PerformanceCue } from "./listening.ts";
 import type { ActingFace } from "./choreography.ts";
 
 // One acknowledgement, a short reaction, then leave room for the next line.
 // No infinite excited loop, periodic reminder or feeding reward for sharing.
-export function responsePose(action:Action, ms:number, reduced=false):ActingFace {
+export function responsePose(action:PerformanceCue, ms:number, reduced=false):ActingFace {
+  if (action==="hug") return "embrace";
   if (action==="hush") return "still";
   if (action==="safety") return "attentive";
   if (!reduced && ms<380) return "attentive";
