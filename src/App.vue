@@ -84,7 +84,8 @@ function replay() {
   say(replayable.value ? "这条路，我还记得！" : "看好啦，猜猜我在画什么？", "wink", 1750);
 }
 function navigate(ms: number) {
-  return voyage.step(ms, !!start || asleep.value || !!menu.value || meal.value);
+  const rest = asleep.value || menu.value || meal.value;
+  return voyage.step(ms, start ? true : rest ? "rest" : false);
 }
 function pet() {
   touch();

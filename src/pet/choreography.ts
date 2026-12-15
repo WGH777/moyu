@@ -252,13 +252,16 @@ export function joints(p: Pose, phase: number, input: Stroke) {
   const stroke = (delay: number) => curve((phase + 1350 - delay) % 1350, paddle);
   const breath = wave(phase, 3400);
   const fan = p.fan + 3.9 * stroke(0);
+  // Trade the small horizontal nuzzle for a signed vertical follow.
+  // Both signals share the same envelope, so |rise| never exceeds energy.
+  const nuzzleLift = 18 * (input.energy - Math.abs(input.rise)) + 38 * input.rise;
   return {
     left: input.left * .72 + fan - p.curl*21,
     right: input.right * .65 - (p.fan + 4.6 * stroke(104)) + p.curl*25,
     dorsal: -input.tail * .2 + 1.9 * wave(phase - 80, 2700) + .2 * fan,
     tail: input.tail * .55 + p.curl*6 + 3.6 * wave(phase - 215, 2700) - 1.9 * stroke(260),
     roll: input.turn * 4 + p.roll + .9 * wave(phase, 2700),
-    lift: input.energy * 18 + p.lift + 7 * breath,
+    lift: nuzzleLift + p.lift + 7 * breath,
     stretch: .009 * breath + p.squash,
   };
 }

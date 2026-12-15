@@ -1,5 +1,9 @@
+import { holdMs } from "./life.ts";
+
 export type Point = { x: number; y: number };
 export type Water = { width: number; height: number; centreY: number; fish: number };
+// A hand (true) holds the pose too. Resting only stops travel and zoom.
+export type SwimHold = boolean | "rest";
 export type SwimPose = {
   drive: number; beat: number; turn: number; pitch: number; gazeX: number; gazeY: number;
   brake: number; bank: number;
@@ -7,6 +11,7 @@ export type SwimPose = {
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const approachRate = 8.6;
+const restSeconds = 4;
 export const swimDepth = (w: Water) => w.width < 600 ? .59 : .65;
 export function limits(w: Water, size: number) {
   // Leave space for the rotating fins, surface and dock. Coordinates are
@@ -57,17 +62,28 @@ export function createSwim(w: Water, home: Point) {
     target = home;
     side = 0;
   }
-  // When the hand touches the fish, stop travelling immediately. The fins
-  // keep the current beat and settle independently. Drag moves only this fish.
-  function hold(p: Point = s) {
+  // A hand-placed home may sit just outside the swimming margin. Apply the
+  // same bounds while travelling and dragging so neither can cause a jump.
+  function constrainPosition() {
     const b = limits(w, s.size);
-    s.x = clamp(p.x, -b.x, b.x);
-    s.y = clamp(p.y, -b.up, b.down);
+    const x = clamp(s.x, Math.min(-b.x, home.x), Math.max(b.x, home.x));
+    const y = clamp(s.y, Math.min(-b.up, home.y), Math.max(b.down, home.y));
+    if (x !== s.x) { s.x = x; vx = 0; }
+    if (y !== s.y) { s.y = y; vy = 0; }
+  }
+  function hold(p?: Point) {
+    if (p) {
+      s.x = p.x;
+      s.y = p.y;
+      constrainPosition();
+    }
+    if (p || !parked) target = { x:s.x, y:s.y };
     vx = vy = 0;
-    guide(s, 4);
+    wait = restSeconds;
+    returning = false;
     parked = true;
   }
-  function integrate(dt: number, held: boolean, tracing: boolean) {
+  function integrate(dt: number, held: SwimHold, tracing: boolean) {
     if (!held) wait -= dt;
     const drift = !returning && !held && wait <= 0;
     const approach = (v: number, end: number, rate: number) => end + (v - end) * Math.exp(-rate * dt);
@@ -106,14 +122,13 @@ export function createSwim(w: Water, home: Point) {
     s.y = target.y + (ay * dt - dy) * decay;
     vx = (vx - ax * k * dt) * decay;
     vy = (vy - ay * k * dt) * decay;
-    if (!held) s.size = approach(s.size, returning ? 1 : depth, returning ? 5 : 7);
-    const b = limits(w, s.size);
-    // A previously hand-placed home can be closer to the edge than the
-    // swimming margin. Returning there must not snap to a different position.
-    const minX = Math.min(-b.x, home.x), maxX = Math.max(b.x, home.x);
-    const top = Math.min(-b.up, home.y), bottom = Math.max(b.down, home.y);
-    if (s.x < minX || s.x > maxX) { s.x = clamp(s.x, minX, maxX); vx = 0; }
-    if (s.y < top || s.y > bottom) { s.y = clamp(s.y, top, bottom); vy = 0; }
+    // A moving hand refreshes the hold. Leave room for the next pointer
+    // sample, then ease back into the resting pose over the first 200 ms.
+    // Fins, eyes and breathing remain live throughout the contact.
+    const sinceTouch = restSeconds - wait - dt * .5;
+    const settle = parked && held !== "rest" ? clamp((sinceTouch - holdMs / 1000) / .2, 0, 1) : 1;
+    if (!held && settle) s.size = approach(s.size, returning ? 1 : depth, (returning ? 5 : 7) * settle);
+    constrainPosition();
 
     const span = Math.max(w.fish * s.size, 1);
     const speed = Math.hypot(vx, vy);
@@ -132,15 +147,17 @@ export function createSwim(w: Water, home: Point) {
     // The leading fin commits first. Once oriented, the asymmetry fades.
     const bank = returning || parked ? 0 : (side - s.turn) * Math.min(1, Math.abs(dx) * 6 / span);
     s.bank = approach(s.bank, bank, 12);
-    s.turn = approach(s.turn, side, side ? 6 : 5);
-    s.pitch = approach(s.pitch, -Math.tanh(vy / span) * 13, 7);
+    if (settle) {
+      s.turn = approach(s.turn, side, (side ? 6 : 5) * settle);
+      s.pitch = approach(s.pitch, -Math.tanh(vy / span) * 13, 7 * settle);
+    }
     s.gazeX = approach(s.gazeX, Math.tanh(4 * dx / span), 16);
     s.gazeY = approach(s.gazeY, Math.tanh(4 * dy / span), 16);
   }
-  function step(ms: number, held = false, following = false, tracing = false) {
+  function step(ms: number, held: SwimHold = false, following = false, tracing = false) {
     if (returning) held = false;
     if (held) hold();
-    if (following) wait = 3.4;
+    if (following && !held) wait = 3.4;
     const seconds = ms > 1500 ? .05 : Math.max(0, ms) / 1000;
     const count = Math.max(1, Math.ceil(seconds * 120));
     for (let i = 0; i < count; i++) integrate(seconds / count, held, tracing);

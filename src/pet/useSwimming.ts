@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
-import { createSwim, swimDepth, traceLoop, type Point, type Water } from "./swimming.ts";
+import { createSwim, swimDepth, traceLoop, type Point, type SwimHold, type Water } from "./swimming.ts";
 import { channel, heartPath, makeTrail } from "./swimTrail.ts";
 
 export function useSwimming(
@@ -135,7 +135,7 @@ export function useSwimming(
   function coastToRest() {
     if (swimming.value && !pen && !trip) swim?.coastToRest();
   }
-  function step(ms: number, held: boolean) {
+  function step(ms: number, held: SwimHold) {
     if (!swim) return;
     const duration = ms > 1500 ? 50 : Math.max(0,ms);
     const count = trip && !held ? Math.max(1, Math.ceil(duration/16)) : 1;

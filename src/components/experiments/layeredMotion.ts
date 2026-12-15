@@ -10,13 +10,16 @@ export function createLayeredMotion() {
   let sample: Sample | undefined;
   let stroke = -Infinity;
   let surprise = -Infinity;
+  let swept = false;
   let speed = 0;
   let direction = 0;
+  let vertical = 0;
   let gazeX = 0;
   let gazeY = 0;
   let phase = 0;
   let energy = 0;
   let turn = 0;
+  let rise = 0;
   let tail = 0;
   let left = 0;
   let right = 0;
@@ -50,8 +53,15 @@ export function createLayeredMotion() {
     if (velocity < 8) return;
     speed = Math.min(1, Math.sqrt(velocity / 800));
     direction = dx / distance;
+    vertical = -dy / distance;
+    // Only the first fast pass in a stroke is unexpected. A pass during
+    // cooldown is familiar too, so don't startle halfway through it later.
+    if (at - stroke >= HOLD_MS) swept = false;
+    if (velocity >= 900 && !swept) {
+      swept = true;
+      if (at - surprise > 1000) surprise = at;
+    }
     stroke = at;
-    if (velocity >= 900 && at - surprise > 1000) surprise = at;
     return true;
   }
 
@@ -76,7 +86,10 @@ export function createLayeredMotion() {
     const follow = (from: number, to: number, time: number) =>
       from + (to - from) * (1 - Math.exp(-elapsed / time));
 
-    energy = follow(energy, active ? speed : 0, active ? 95 : 260);
+    const strength = active ? speed : 0;
+    const response = active ? 95 : 260;
+    energy = follow(energy, strength, response);
+    rise = follow(rise, vertical * strength, response);
     turn = follow(turn, active ? direction * speed : 0, 130);
     phase += elapsed * (0.005 + energy * 0.008);
     // Fins lead the turn. The tail follows later, with a shorter kick on fast sweeps.
@@ -87,10 +100,10 @@ export function createLayeredMotion() {
     lookX = follow(lookX, gazeX * 3.5, 90);
     lookY = follow(lookY, gazeY * 2.5, 105);
     lids = follow(lids, startled ? 1.12 : 1 - 0.48 * energy, 100);
-    const settled = !active && !startled && energy < 0.001 && Math.abs(turn) < 0.001
+    const settled = !active && !startled && energy < 0.001 && Math.abs(rise) < 0.001 && Math.abs(turn) < 0.001
       && Math.abs(lookX - gazeX * 3.5) < 0.01 && Math.abs(lookY - gazeY * 2.5) < 0.01
       && Math.abs(lids - 1) < 0.002 && Math.max(Math.abs(left), Math.abs(right), Math.abs(tail)) < 0.03;
-    return { mood, left, right, tail, lookX, lookY, lids, settled, energy, turn };
+    return { mood, left, right, tail, lookX, lookY, lids, settled, energy, turn, rise };
   }
 
   return { move, leave, release, glance, step };
