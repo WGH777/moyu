@@ -33,15 +33,115 @@ jobs:
           foreach ($path in $env:CARGO_HOME,$env:CARGO_TARGET_DIR) {
             if (Test-Path -LiteralPath $path) { throw 'Non-empty build path' }
           }
-          $gitExe = (Get-Command git.exe -CommandType Application).Path
+          $gitExe = 'C:\Program Files\Git\bin\git.exe'
           $tarExe = Join-Path ([Environment]::SystemDirectory) 'tar.exe'
           $nodeDirectory = Join-Path $env:RUNNER_TOOL_CACHE 'node\24.23.0\x64'
           $nodeExe = Join-Path $nodeDirectory 'node.exe'
-          $cargoExe = (Get-Command cargo.exe -CommandType Application).Path
+          $cargoExe = (Get-Command cargo.exe -CommandType Application | Select-Object -First 1).Path
           function Select-CachedNode { $env:PATH = "$nodeDirectory;$env:PATH" }
           Select-CachedNode
           if ((node.exe --version) -cne 'v24.23.0' -or (node.exe -p 'process.arch') -cne 'x64') { throw 'Unexpected Node' }
           if ((rustc.exe --version) -cnotmatch '^rustc 1\.100\.1 ' -or (& $cargoExe --version) -cnotmatch '^cargo 1\.100\.1 ' -or (rustc.exe --print host-tuple) -cne $target) { throw 'Unexpected Rust toolchain' }
+          if ((& $gitExe --version) -cnotmatch '^git version 2\.56\.1\.windows\.\d+
+          rustc.exe --version
+          & $cargoExe --version
+          node.exe --version
+          $vs = 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise'
+          $vsDev = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
+          $buildEnv = & "$env:SystemRoot\System32\cmd.exe" /d /c ('call "{0}" -no_logo -arch=x64 -host_arch=x64 -winsdk=10.0.26100.0 -vcvars_ver=14.44 >nul && set' -f $vsDev)
+          foreach ($line in $buildEnv) {
+            if ($line -match '^(PATH|INCLUDE|LIB|LIBPATH|VCToolsVersion|WindowsSDKVersion|WindowsSdkDir)=(.*)$') {
+              [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+            }
+          }
+          $buildEnv = $null
+          if ($env:VCToolsVersion -cnotmatch '^14\.44\.' -or $env:WindowsSDKVersion.TrimEnd('\') -cne '10.0.26100.0') { throw 'Unexpected SDK' }
+          Write-Host "MSVC $env:VCToolsVersion SDK $env:WindowsSDKVersion"
+          Select-CachedNode
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = Join-Path $vs "VC\Tools\MSVC\$env:VCToolsVersion\bin\Hostx64\x64\link.exe"
+          if ((Get-Command link.exe -CommandType Application | Select-Object -First 1).Path -ine $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER) { throw 'Unexpected linker' }
+          foreach ($name in @('cl.exe','link.exe','rc.exe','mt.exe')) {
+            $file = (Get-Command $name -CommandType Application | Select-Object -First 1).Path
+            Write-Host "$name $([Diagnostics.FileVersionInfo]::GetVersionInfo($file).FileVersion)"
+          }
+          Write-Host 'Preflight: fixed source'
+          $source = Join-Path $env:RUNNER_TEMP 'moyu-fixed-source'
+          New-Item -ItemType Directory -Path $source | Out-Null
+          Set-Location $source
+          & $gitExe init --template=
+          & $gitExe config core.autocrlf false
+          & $gitExe -c credential.helper= -c http.followRedirects=false fetch --no-tags --depth=1 https://github.com/WGH777/moyu.git $sha
+          if ($sha -cnotmatch '^[0-9a-f]{40}$' -or (& $gitExe rev-parse FETCH_HEAD) -cne $sha) {
+            throw 'Fetched source SHA mismatch.'
+          }
+          & $gitExe checkout --detach $sha
+          if ((& $gitExe rev-parse HEAD) -cne $sha) { throw 'Checked-out source SHA mismatch.' }
+          Write-Host "Source $sha; workflow $env:GITHUB_WORKFLOW_SHA"
+
+          $locks = 'pnpm-lock.yaml', 'src-tauri/Cargo.lock'
+          $before = (Get-FileHash -LiteralPath $locks -Algorithm SHA256).Hash
+          if ((Get-Content $locks[0] -TotalCount 1) -cne "lockfileVersion: '9.0'" -or
+              (Get-Content $locks[1] -TotalCount 3 | Select-Object -Last 1) -cne 'version = 4') {
+            throw 'Unexpected lockfile format.'
+          }
+
+          if ($before[0] -ine 'a4bf5e7ba8789a7c11b4c470b865bbb6ce017e16904ea7281f8530868820f898' -or $before[1] -ine 'ca252c48ae40cec73ee89cfef606db0caa8fcfbec66a2b1794705d4a8ea3b545') { throw 'Unreviewed locks' }
+          Write-Host 'Prepare: pnpm and Cargo dependencies'
+          # Verify the pinned pnpm archive before extraction or execution.
+          $tools = Join-Path $env:RUNNER_TEMP 'moyu-pnpm'
+          New-Item -ItemType Directory -Path $tools | Out-Null
+          $archive = Join-Path $tools 'pnpm.tgz'
+          Invoke-WebRequest 'https://registry.npmjs.org/pnpm/-/pnpm-11.25.0.tgz' -MaximumRedirection 0 -OutFile $archive
+          $actual = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash $archive -Algorithm SHA512).Hash))
+          if ($actual -cne 'XN6SW08HX3Jetx+64YpC/+eEUkeJ8ZthxzHLhyHsKKruFg4BqNWvT+2ypCzb8wDv4j2zVrDUoXtNY+EfirfJVg==') {
+            throw 'pnpm archive integrity mismatch.'
+          }
+          & $tarExe -xzf $archive -C $tools
+          $env:MOYU_PNPM_ENTRY = Join-Path $tools 'package\bin\pnpm.mjs'
+          $env:MOYU_NODE_EXE = $nodeExe
+          Set-Content -LiteralPath (Join-Path $tools 'pnpm.cmd') -Encoding ascii -Value @(
+              '@setlocal DisableDelayedExpansion',
+              '@"%MOYU_NODE_EXE%" "%MOYU_PNPM_ENTRY%" %*')
+          $env:PATH = "$tools;$env:PATH"
+          Select-CachedNode
+          if ((pnpm.cmd --version) -cne '11.25.0') { throw 'Unexpected pnpm version.' }
+          Write-Host 'pnpm 11.25.0'
+          pnpm.cmd install --frozen-lockfile --ignore-scripts --registry=https://registry.npmjs.org/ --store-dir "$tools\store"
+          if ((Get-Content node_modules/@tauri-apps/cli/package.json -Raw | ConvertFrom-Json).version -cne '2.12.4') {
+            throw 'Unexpected Tauri CLI version.'
+          }
+          Write-Host 'Tauri CLI 2.12.4'
+          foreach ($name in @('config', 'config.toml')) {
+            if (Get-Item -LiteralPath (Join-Path $env:CARGO_HOME $name) -Force -ErrorAction SilentlyContinue) {
+              throw 'Unexpected configuration in Cargo home.'
+            }
+          }
+          # Cargo can load configuration in its working directory and ancestors.
+          for ($dir = [IO.DirectoryInfo]::new((Join-Path $source 'src-tauri')); $null -ne $dir; $dir = $dir.Parent) {
+            foreach ($name in @('.cargo\config', '.cargo\config.toml')) {
+              if (Get-Item -LiteralPath (Join-Path $dir.FullName $name) -Force -ErrorAction SilentlyContinue) {
+                throw 'Unexpected Cargo configuration in the source or an ancestor.'
+              }
+            }
+          }
+          pnpm.cmd test
+          pnpm.cmd run offline
+          & $cargoExe fetch --locked --target $target --manifest-path src-tauri/Cargo.toml
+          Write-Host 'Compile: fixed Windows x64 source'
+          pnpm.cmd exec tauri build --debug --no-bundle --target $target -- --frozen
+
+          Write-Host 'Verify: source, lockfiles and output'
+          & $gitExe diff --quiet HEAD --
+          $after = (Get-FileHash -LiteralPath $locks -Algorithm SHA256).Hash
+          if (($before -join ',') -cne ($after -join ',')) { throw 'Lockfile bytes changed.' }
+          $exe = Get-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR "$target\debug\moyu.exe")
+          if ($exe.PSIsContainer -or $exe.Length -le 0 -or
+              ($exe.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Expected a nonempty regular moyu.exe.'
+          }
+          $digest = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "$($exe.Name) $($exe.Length) bytes SHA-256 $digest"
+) { throw 'Unexpected Git' }
           & $gitExe --version
           rustc.exe --version
           & $cargoExe --version
@@ -59,9 +159,9 @@ jobs:
           Write-Host "MSVC $env:VCToolsVersion SDK $env:WindowsSDKVersion"
           Select-CachedNode
           $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = Join-Path $vs "VC\Tools\MSVC\$env:VCToolsVersion\bin\Hostx64\x64\link.exe"
-          if ((Get-Command link.exe -CommandType Application).Path -ine $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER) { throw 'Unexpected linker' }
+          if ((Get-Command link.exe -CommandType Application | Select-Object -First 1).Path -ine $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER) { throw 'Unexpected linker' }
           foreach ($name in @('cl.exe','link.exe','rc.exe','mt.exe')) {
-            $file = (Get-Command $name -CommandType Application).Path
+            $file = (Get-Command $name -CommandType Application | Select-Object -First 1).Path
             Write-Host "$name $([Diagnostics.FileVersionInfo]::GetVersionInfo($file).FileVersion)"
           }
           Write-Host 'Preflight: fixed source'
