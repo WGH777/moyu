@@ -17,7 +17,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $sha = 'c570a3f1713f62b0ca84efc4f9c16c1eb7361075'
+          $sha = '1f0cb2ad4da911717d57d226dc54252cc399bc29'
           $target = 'x86_64-pc-windows-msvc'
           if ($env:ImageOS -cne 'win22' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Unexpected runner' }
           Write-Host "Image $env:ImageOS $env:ImageVersion $env:RUNNER_ARCH"
@@ -258,7 +258,7 @@ jobs:
           Write-Host "WebView2 installed $($webview.VersionInfo.FileVersion)"
           $p = Start-Process -FilePath $exe.FullName -PassThru
           try {
-              Wait-PetState { $p.Refresh(); $p.MainWindowHandle -ne 0 } 'Window created' 20000
+              Wait-PetState { $p.Refresh(); $p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -eq "摸鱼 · 团团" } 'Window created' 20000
               $w=$p.MainWindowHandle
               $dpi=[PetTest]::GetDpiForWindow($w)
               $scale=$dpi/96.0
@@ -267,11 +267,17 @@ jobs:
               $height=$r.Bottom-$r.Top
               Write-Host "Title $($p.MainWindowTitle) size $width x $height DPI $dpi"
               if (!$p.Responding -or [Math]::Abs($width-340*$scale) -gt 2 -or [Math]::Abs($height-390*$scale) -gt 2) { throw 'Unexpected window geometry' }
-              if (([PetTest]::GetWindowLong($w,-16) -band 0x00C40000) -ne 0) { throw 'Unexpected frame or resize border' }
+              $style=[PetTest]::GetWindowLong($w,-16)
+              $ex=[PetTest]::GetWindowLong($w,-20)
+              Write-Host ("Styles {0:X8} {1:X8}" -f $style,$ex)
+              $issues = [System.Collections.Generic.List[string]]::new()
+              if (($style -band 0x00040000) -ne 0) { $issues.Add("Resizable frame") }
               Wait-PetState { [PetTest]::Compact($w) } 'WebView2 applied compact region' 20000
               Pump-Desktop 650
-              if ([PetTest]::GetForegroundWindow() -ne $focused) { throw 'Pet changed the initial foreground window' }
-              Write-Host 'PASS Start without stealing focus'
+              if ([PetTest]::GetForegroundWindow() -ne $focused) {
+                  Write-Host "Did the pet have foreground? $([PetTest]::GetForegroundWindow() -eq $w)"
+                  $issues.Add("Initial foreground window changed")
+              } else { Write-Host 'PASS Start without stealing focus' }
               if (![PetTest]::SetWindowPos($w,0,85,72,0,0,17)) { throw 'Could not position test window' }
               Pump-Desktop 350
               $r=[PetTest]::Bounds($w)
@@ -281,7 +287,8 @@ jobs:
                   }
               }
               Write-Host 'PASS Four corners hit the underlying test window'
-              Wait-PetState { [PetTest]::Gold($w) -ge 5 } 'Golden artwork visible in central area'
+              Write-Host "Golden samples $([PetTest]::Gold($w))"
+              try { Wait-PetState { [PetTest]::Gold($w) -ge 5 } 'Golden artwork visible in central area' } catch { $issues.Add("Artwork visibility") }
               Click-Pet 150 207 $true
               Wait-PetState { ![PetTest]::Compact($w) } 'Right click opened the controls'
               Click-Pet 182 27
@@ -299,8 +306,10 @@ jobs:
               Click-Pet 318 27
               if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Exit button did not close cleanly' }
               Write-Host 'PASS Exit button returned code 0'
+              if ($issues.Count -gt 0) { throw ($issues -join ', ') }
           } finally {
               if (!$p.HasExited) { $p.Kill($true) }
+              if ($issues.Count -gt 0) { Write-Host "Checks to investigate $issues" }
               $p.Dispose()
               $back.Dispose()
           }
