@@ -9,7 +9,8 @@ import { swimJoints, tailProjection, unproject, type SwimPose, type PartTransfor
 import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
 import { createPerformance, joints, type ActingFace } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
-import { blinkAt, inside } from "../../pet/life";
+import { createNaturalBlink } from "../../pet/closedFace";
+import { inside } from "../../pet/life";
 
 const props = withDefaults(defineProps<{
   coat?: number;
@@ -114,8 +115,7 @@ let lastFrame = 0;
 let performanceTrack = createPerformance();
 let calmTime = 0;
 let lastReward = -Infinity;
-let blinkStart = -Infinity;
-let animationTime = 0;
+const naturalBlink = createNaturalBlink();
 let blinkTimer = 0;
 let lastGaze = -Infinity;
 let quietSample: { x: number; y: number; at: number } | undefined;
@@ -154,7 +154,7 @@ function planBlink() {
   host.clearTimeout(blinkTimer);
   if (!props.companion || !running.value || sleeping.value) return;
   blinkTimer = host.setTimeout(() => {
-    if (visibleFace.value !== "inspectBell") blinkStart = animationTime;
+    naturalBlink.request(visibleFace.value);
     schedule();
     planBlink();
   }, 2800 + Math.random() * 3700);
@@ -183,8 +183,7 @@ function tick(now: number) {
     lastReward = now;
     emit("stroke");
   }
-  animationTime += dt;
-  paint(pose, dt, blinkAt(animationTime - blinkStart));
+  paint(pose, dt, naturalBlink.step(visibleFace.value, dt));
   lastFrame = now;
   schedule();
 }
@@ -353,7 +352,7 @@ function stop() {
   host.cancelAnimationFrame(frame);
   frame = lastFrame = 0;
   host.clearTimeout(blinkTimer);
-  if (props.quiet || reduced.value || assembly.value) blinkStart = -Infinity;
+  if (props.quiet || reduced.value || assembly.value) naturalBlink.reset();
   demo = undefined;
   motion.release();
 }

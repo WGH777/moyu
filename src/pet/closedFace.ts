@@ -1,4 +1,21 @@
-import type { Pose } from "./choreography.ts";
+import { blinkAt } from "./life.ts";
+import type { ActingFace, Pose } from "./choreography.ts";
+
+export function createNaturalBlink() {
+  let age = Infinity;
+  const scripted = (face: ActingFace) => face === "wink" || face === "inspectBell";
+  function request(face: ActingFace) {
+    if (!scripted(face)) age = 0;
+  }
+  function step(face: ActingFace, dt: number) {
+    // The timer can fire just before a wink. Drop its open hold before
+    // advancing, even on a slow frame. Never snap a moving lid back open.
+    if (scripted(face) && blinkAt(age) === 1) age = Infinity;
+    age += dt;
+    return blinkAt(age);
+  }
+  return { request, step, reset: () => { age = Infinity; } };
+}
 
 // Only the face canvas can be reused. The fins, bell and breathing keep
 // moving. When both lids are closed neither gaze nor blinks affect the image.

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { createPerformance, joints } from "../src/pet/choreography.ts";
 import { createLayeredMotion } from "../src/components/experiments/layeredMotion.ts";
+import { createNaturalBlink } from "../src/pet/closedFace.ts";
 import { expressions, blinkAt } from "../src/pet/life.ts";
 
 function play(track, face, ms, hz = 60) {
@@ -46,6 +47,43 @@ test("自然眨眼有半闭、闭合和睁开，眨单眼时另一只眼保持�
   const wink = play(track,"wink",400);
   assert.ok(wink.far > .99 && wink.near < .02);
   assert.ok(play(track,"wink",800).near > .98);
+});
+
+test("单眼示意时自然眨眼不盖住另一只眼", () => {
+  for (const hz of [30, 60, 120, 144]) {
+    const track = createPerformance(), blink = createNaturalBlink();
+    const dt = 1000 / hz;
+    for (let i = 0; i < hz; i++) {
+      if (i === Math.round(hz * .2)) blink.request("wink");
+      const { pose } = track.step("wink", dt);
+      const lid = blink.step("wink", dt);
+      assert.ok(pose.far * lid > .99);
+      if (i === Math.round(hz * .4)) assert.ok(pose.near * lid < .02);
+    }
+  }
+});
+
+test("眨单眼和找铃铛不补眨，已经开始闭合的眼睛平滑睁开", () => {
+  for (const face of ["wink", "inspectBell"]) {
+    const blink = createNaturalBlink();
+    blink.request(face);
+    assert.equal(blink.step("normal", 200), 1);
+
+    blink.request("normal");
+    assert.equal(blink.step("normal", 60), 1);
+    assert.equal(blink.step(face, 140), 1);
+    assert.equal(blink.step("normal", 10), 1);
+    blink.request("normal");
+    assert.equal(blink.step("normal", 147.5), .5);
+    assert.equal(blink.step(face, 0), .5);
+    assert.equal(blink.step(face, 52.5), 0);
+    assert.equal(blink.step(face, 100), .5);
+    assert.equal(blink.step(face, 50), 1);
+    blink.request("normal");
+    assert.equal(blink.step("normal", 200), 0);
+    blink.reset();
+    assert.equal(blink.step("normal", 0), 1);
+  }
 });
 
 test("手动入睡先垂眼再打哈欠，自动哈欠后不重复，唤醒途中能平滑改为抚摸", () => {
