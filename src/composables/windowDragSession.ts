@@ -13,12 +13,32 @@ type DragActions = {
 // terminal path must disarm the session before calling outside code.
 export function createWindowDragSession(actions: DragActions) {
   let cleanup: (() => void) | undefined;
+  let pending: symbol | undefined;
+
+  function cancel() {
+    pending = undefined;
+    cleanup?.();
+  }
+
+  // The OS owns the pointer now. Only the latest drag can still report an
+  // error, even if a previous request finishes while a retry is in flight.
+  async function handoff(doc: Document) {
+    const request = Symbol();
+    pending = request;
+    try {
+      await actions.moveWindow();
+    } catch (error) {
+      if (pending === request && !doc.hidden) actions.failed(error);
+    } finally {
+      if (pending === request) pending = undefined;
+    }
+  }
 
   function begin(event: PointerEvent, region: HTMLElement, target: Element) {
     if (event.pointerType !== "mouse" || !event.isPrimary || event.button !== 0
       || event.buttons !== 1 || target.closest(interactive)) return;
 
-    cleanup?.();
+    cancel();
     const doc = region.ownerDocument;
     const host = doc.defaultView;
     if (!host || doc.hidden) return;
@@ -39,11 +59,7 @@ export function createWindowDragSession(actions: DragActions) {
       if (e.buttons !== 1) return stop();
       if (distance(e) <= dragThreshold) return;
       stop();
-      try {
-        void actions.moveWindow().catch(actions.failed);
-      } catch (error) {
-        actions.failed(error);
-      }
+      void handoff(doc);
     }
 
     function up(e: PointerEvent) {
@@ -74,5 +90,5 @@ export function createWindowDragSession(actions: DragActions) {
     }
   }
 
-  return { begin, cancel: () => cleanup?.() };
+  return { begin, cancel };
 }

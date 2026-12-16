@@ -87,9 +87,13 @@ function navigate(ms: number) {
   const rest = asleep.value || menu.value || meal.value;
   return voyage.step(ms, start ? true : rest ? "rest" : false);
 }
+function holdForInteraction() {
+  if (native) cancelWindowDrag();
+  if (swimming.value) voyage.hold();
+}
 function pet() {
   touch();
-  if (swimming.value) voyage.hold();
+  holdForInteraction();
 }
 function nearFish(near: boolean) {
   approach(near && !start && !menu.value && !playing.value && !sailing.value);
@@ -174,18 +178,18 @@ function tapFish() {
   reward("pet");
 }
 function cuddle() {
-  if (swimming.value) voyage.hold();
+  holdForInteraction();
   say("再摸一会儿嘛～", "snug", 1750);
   fish.value?.preview(false);
   reward("pet");
   chime(530);
 }
 function feed() {
-  if (swimming.value) voyage.hold();
+  holdForInteraction();
   offerMeal();
 }
 function nap() {
-  if (swimming.value) voyage.hold();
+  holdForInteraction();
   if (asleep.value) {
     resting.value = false;
     say("睡醒啦，继续陪你！", "wink");
@@ -293,18 +297,23 @@ function updateLayout() {
   if (!native) mini.value = motionQuery.matches;
 }
 watch([mini, () => profile.size], () => nextTick(recenter));
+function cancelHiddenDrag() {
+  if (current.value.document.hidden) cancelWindowDrag();
+}
 function setupScreen() {
   motionQuery = current.value.matchMedia("(max-width: 480px) and (max-height: 510px)");
   updateLayout();
   motionQuery.addEventListener("change", updateLayout);
   current.value.addEventListener("keydown", key);
   current.value.addEventListener("blur", cancel);
+  if (native) current.value.document.addEventListener("visibilitychange", cancelHiddenDrag);
   void nextTick(recenter);
 }
 function detach(target: Window) {
   motionQuery?.removeEventListener("change", updateLayout);
   target.removeEventListener("keydown", key);
   target.removeEventListener("blur", cancel);
+  if (native) target.document.removeEventListener("visibilitychange", cancelHiddenDrag);
 }
 watch(current, (_, previous) => { detach(previous); setupScreen(); }, {flush:"post"});
 onMounted(() => {

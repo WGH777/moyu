@@ -128,3 +128,64 @@ test("原生拖动调用抛错或异步拒绝不阻塞下一次操作", async ()
     assert.deepEqual(log, ["move","failed","tap"]);
   }
 });
+
+test("系统迟到的拖动失败不盖掉下一次轻点，等待期间不持有捕获", async () => {
+  for (const released of [false, true]) {
+    const drag = Promise.withResolvers();
+    const { down, send, clean, log } = fixture(() => drag.promise);
+    down();
+    send("pointermove", { screenX:-300 });
+    clean();
+    down();
+    if (released) send("pointerup");
+    drag.reject(new Error("late failure"));
+    await Promise.resolve();
+    if (!released) send("pointerup");
+    assert.deepEqual(log, ["move","tap"]);
+    clean();
+  }
+});
+
+test("切窗、取消或页面隐藏后，原生拖动的迟到错误保持安静", async () => {
+  for (const end of ["blur","cancel","hidden"]) {
+    const drag = Promise.withResolvers();
+    const { host, doc, down, send, clean, log, session } = fixture(() => drag.promise);
+    down();
+    send("pointermove", { screenY:60 });
+    clean();
+    if (end === "blur") {
+      // App.vue also cancels on blur after the OS has taken the pointer.
+      host.addEventListener("blur", session.cancel, { once:true });
+      send("blur");
+    } else if (end === "cancel") session.cancel();
+    else doc.hidden = true;
+    drag.reject(new Error("late failure"));
+    await Promise.resolve();
+    assert.deepEqual(log, ["move"], end);
+    doc.hidden = false;
+    down();
+    send("pointerup");
+    assert.deepEqual(log, ["move","tap"], end);
+    clean();
+  }
+});
+
+test("重试时只报告当前拖动的失败，较早的成功或失败都不影响它", async () => {
+  for (const outcome of ["resolve","reject"]) {
+    const first = Promise.withResolvers(), retry = Promise.withResolvers();
+    const queue = [first,retry];
+    const { down, send, clean, log } = fixture(() => queue.shift().promise);
+    for (let i=0; i<2; i++) {
+      down();
+      send("pointermove", { screenX:-320 });
+      clean();
+    }
+    first[outcome]();
+    await Promise.resolve();
+    assert.deepEqual(log, ["move","move"]);
+    retry.reject(new Error("current failure"));
+    await Promise.resolve();
+    assert.deepEqual(log, ["move","move","failed"]);
+    clean();
+  }
+});
