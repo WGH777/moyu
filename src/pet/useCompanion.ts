@@ -4,6 +4,7 @@ import { responsePose, settlingPose } from "./listeningMotion.ts";
 import type { PerformanceCue } from "./listening";
 import type { Moment } from "./bayStories";
 import { createPlayClock } from "./interaction.ts";
+import { createTapRhythm } from "./rhythm.ts";
 import type { Reaction } from "../components/experiments/layeredMotion";
 
 export const hideLinesKey: InjectionKey<Ref<boolean>> = Symbol("hideLines");
@@ -51,6 +52,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     return "";
   });
   const clock = createPlayClock();
+  const rhythm = createTapRhythm();
   const company = ref<PerformanceCue>();
   const reactionAge = ref(0);
   const listening = computed(() => !!company.value);
@@ -58,6 +60,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     ? responsePose(company.value,reactionAge.value,quiet.value) : settling.value ?? face.value);
   let reactedAt = 0;
   function accompany(action?:PerformanceCue) {
+    rhythm.reset();
     touch();
     shown.value = "normal";
     line.value = "";
@@ -132,7 +135,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     auto.value = "normal";
     if (resting.value) resting.value = false;
   }
-  function say(text: string, pose: Face = "normal", duration = 2550) {
+  function show(text: string, pose: Face, duration: number) {
     touch();
     shown.value = pose;
     // Unposed lines report window errors. A wink accompanying a greeting
@@ -140,6 +143,10 @@ export function useCompanion(current: ComputedRef<Window>) {
     greeting = pose === "wink";
     line.value = text && pose === "normal" ? { notice:text } : text;
     ends = clock.now() + duration;
+  }
+  function say(text: string, pose: Face = "normal", duration = 2550) {
+    rhythm.reset();
+    show(text, pose, duration);
   }
   function express(pose: Expression) {
     say(stories[pose], pose, 3600);
@@ -177,10 +184,26 @@ export function useCompanion(current: ComputedRef<Window>) {
   }
   function stroke() {
     if (listening.value) return;
+    rhythm.reset();
     touch();
     if (shown.value === "normal") say("嗯～就是这里！", "snug", 950);
     const { earned } = reward("pet");
     if (earned) chime(490);
+  }
+  function tap() {
+    if (listening.value || paused.value || meal.value || current.value.document.hidden) return;
+    const pose = rhythm.tap(clock.now(), !quiet.value);
+    if (!pose) return;
+    if (pose === "echo") show("", pose, 2200);
+    else {
+      show(stories[pose], pose, pose === "wink" ? 1200 : 1800);
+      if (pose === "wink") chime(570);
+    }
+    reward("pet");
+  }
+  function tickle() {
+    if (listening.value || paused.value || meal.value || quiet.value || current.value.document.hidden) return;
+    if (shown.value === "normal" || shown.value === "snug") say("痒痒痒，哈哈！", "joy", 1150);
   }
   function toggleSound() {
     profile.sound = !profile.sound;
@@ -210,6 +233,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     clock.freeze(stop);
     if (stop) {
       leave();
+      rhythm.reset();
       current.value.clearInterval(timer);
       timer = 0;
     } else {
@@ -219,7 +243,9 @@ export function useCompanion(current: ComputedRef<Window>) {
   }
   watch(paused, visibility, { flush: "sync" });
   watch(quiet, enabled => {
+    rhythm.reset();
     if (!enabled) return;
+    if (shown.value === "echo") shown.value = "normal";
     leave();
     freshMeal = false;
     dismissGreeting();
@@ -231,13 +257,16 @@ export function useCompanion(current: ComputedRef<Window>) {
   function attach(target: Window) {
     visibility();
     target.addEventListener("blur", leave);
+    target.addEventListener("blur", rhythm.reset);
     target.document.addEventListener("visibilitychange", visibility);
   }
   function detach(target: Window) {
     target.clearInterval(timer);
     timer = 0;
+    rhythm.reset();
     leave();
     target.removeEventListener("blur", leave);
+    target.removeEventListener("blur", rhythm.reset);
     target.document?.removeEventListener("visibilitychange", visibility);
   }
   watch(current, (target, from) => { detach(from); attach(target); });
@@ -251,5 +280,5 @@ export function useCompanion(current: ComputedRef<Window>) {
     void context?.close().catch(() => {});
   });
   return { profile, stored, bond, face, moment, listening, accompany, actingFace, resting, asleep, paused, gain, meal, speech, reaction, reduced,
-    quiet, approach, touch, say, express, reward, feed, chime, stroke, toggleSound };
+    quiet, approach, touch, say, express, reward, feed, chime, stroke, tap, tickle, resetRhythm: rhythm.reset, toggleSound };
 }

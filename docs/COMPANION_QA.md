@@ -1,6 +1,16 @@
 # 团团的海湾 · 集中验收
 
-分支 `feature/tuantuan-layered-response` · [草稿 PR #4](https://github.com/WGH777/moyu/pull/4)
+分支 `feature/tuantuan-layered-response` · [PR #4](https://github.com/WGH777/moyu/pull/4)
+
+## 2026-12-16 · Windows 桌面模式
+
+基于 [200f086](https://github.com/WGH777/moyu/commit/200f086fb9a0499ef56a013c1dd2d26881e4ca8e)。原版已在 [Windows Server 2022 x64](https://github.com/WGH777/moyu/actions/runs/49820578358) 通过 129 项测试、调试版编译、窗口启动与正常退出。新版结果按提交在 [PR #4](https://github.com/WGH777/moyu/pull/4) 记录。云端 Windows、Windows 10、Windows 11 与 Web 分开记录。
+
+1. 在记事本输入时启动桌宠，确认焦点未被带走。鼠标路过只见鱼。先点活动矩形以外的四角，确认点击能落到下层窗口。鱼鳍旁边的空白只要求不触发团团。
+2. 右键点鱼身，检查上方图钉、暂停和关闭，下方五项互动。连续开关菜单，观察鱼身位置是否跳动。按 Esc 与点空白收起，检查没有误触发动作。用 Shift + F10 再打开。打开对话后切窗，返回时仍需手动点「继续聊」。
+3. 分别单击、双击和三击，看眨眼、害羞和大笑。双击后等约 1 秒，再双击，观察两组点头。30 秒内不重复表演。中间拖动、切窗、暂停或开启减少动态，检查这组动作被取消。
+4. 小憩后左键拖动两次，松手仍应熟睡。轻抚叫醒，连续横向或纵向抚摸 10 秒，快速来回挠时观察笑脸。检查喂食、泡泡与设置退出后恢复透明外圈。分别在 100%、125%、150% 缩放和双屏切换时复查。
+5. 在仓库根目录运行 `pnpm.cmd test`。新增[桌面测试](../tests/desktop.test.mjs)与[陪伴测试](../tests/company.test.mjs)覆盖区域更新合并、异常回退、操作收起、快捷键、置顶状态、节奏与取消。它们使用模拟事件和窗口接口。真机观察另填文末表格。
 
 ## 2026-12-16 · 从巡游到入睡
 

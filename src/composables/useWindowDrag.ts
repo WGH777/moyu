@@ -3,9 +3,12 @@ import { onBeforeUnmount } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createWindowDragSession } from "./windowDragSession";
 
-export function useWindowDrag(tap?: () => void, onFailure?: () => void) {
+export function useWindowDrag(tap?: () => void, onFailure?: () => void, onDrag?: () => void) {
   const session = createWindowDragSession({
-    moveWindow: () => getCurrentWindow().startDragging(),
+    moveWindow: () => {
+      onDrag?.();
+      return getCurrentWindow().startDragging();
+    },
     tap,
     failed(error) {
       console.error("启动窗口拖动失败", error);

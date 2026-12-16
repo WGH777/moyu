@@ -107,9 +107,9 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
 .mini .name {white-space:nowrap;overflow:hidden;max-width:110px}.mini .name small {font-size:9px;padding:0 4px}
 .mini .swimmer {width:calc(min(57vh,66vw) * var(--size))}
 .mini .words {top:6px}.mini footer{padding-bottom:9px}
-.native .top,.native footer {opacity:0;transition:opacity .2s}
-.native:hover .top,.native:hover footer,.native:has(:focus-visible) .top,.native:has(:focus-visible) footer,.native.playing footer {opacity:1}
-.native .water {background:transparent}
+.native,.native .water,.native dialog::backdrop {background:transparent}
+.native .top[inert],.native footer[inert] {visibility:hidden}
+.native footer.company[inert] {height:72px;overflow:hidden}
 .paused *,.quiet * {animation-play-state:paused!important}
 .quiet * {animation:none!important;transition:none!important}
 .quiet .crumbs {display:none}
@@ -159,7 +159,6 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
 .listening .water{container-type:size}
 .listening .swimmer{width:min(48cqw,103cqh,380px);top:50%;cursor:default}
 .listening .company{padding-bottom:max(15px,env(safe-area-inset-bottom))}
-.native.listening .company,.native.listening .top{opacity:1}
 .native.listening .swimmer{cursor:grab}
 @media(max-width:740px){.tools .talk{font-size:14px;gap:3px;padding:0 10px}.listening .swimmer{width:min(67cqw,105cqh,320px)}}
 @media(max-width:415px){.top:has(.tools button:nth-child(5)) .badge{display:none}}

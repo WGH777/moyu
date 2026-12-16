@@ -16,6 +16,7 @@ const keys = Object.keys(neutral) as (keyof Pose)[];
 const poses: Record<ActingFace, Partial<Pose>> = {
   normal: {},
   inspectBell: {},
+  echo: {},
   attentive: { near:1.02, far:1, roll:-4, width:26, gape:17, bend:7, fan:3, lift:13, slow:.26 },
   nod: { near:1, far:1, roll:-3, width:28, gape:11, bend:6, fan:3, lift:10, slow:.38 },
   tender: { near:.81, far:.84, roll:3, brow:.34, width:40, gape:1, bend:16, blush:.56, slow:.52, lift:8 },
@@ -78,11 +79,32 @@ const flare = [0,0,200,1,375,.94,690,-.24,995,0];
 const search = [0,0,410,1,820,1,1480,-1,1830,-1,2240,0];
 const heavyLids = [0,.53,360,.49,780,.08,1100,.09,1440,.61,1850,.53,2800,.53];
 const headDip = [0,0,695,0,1060,1,1190,1,1530,-.18,1880,0,2800,0];
+const echoBeat = [0,0,125,1,270,0,405,.92,560,0,980,0,1105,1,1250,0,1385,.92,1540,0];
+const echoBlush = [0,0,620,.5,1440,1,1800,.9,2200,0];
+const echoGlance = [0,0,520,0,680,-12,830,-12,1040,0,1570,0,1810,9,2180,0];
 const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period);
 
 function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
   Object.assign(p, neutral, poses[face]);
   switch (face) {
+    case "echo": {
+      // Two quick answers, a shy glance, then a second pair. The fins
+      // open just before each nod and the lids follow a little later.
+      const dip = curve(ms, echoBeat);
+      const close = curve(ms - 40, echoBeat);
+      const blush = curve(ms, echoBlush);
+      p.lift = 14 * blush - 39 * dip;
+      p.roll = (ms < 900 ? 6 : -6) * dip;
+      p.fan = 12 * curve(ms + 65, echoBeat) - 3 * blush;
+      p.near -= .97 * close;
+      p.far -= .64 * close;
+      p.glance = curve(ms, echoGlance);
+      p.blush = blush;
+      p.width += 15 * blush;
+      p.gape *= (1 - .95 * blush) * (1 - .8 * dip);
+      p.bend += 14 * blush;
+      break;
+    }
     case "inspectBell": {
       const grin = curve(ms, proud);
       const dip = curve(ms, bow);

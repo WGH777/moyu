@@ -16,6 +16,7 @@
         "width": 340,
         "height": 390,
         "transparent": true,
+        "noRedirectionBitmap": true,
         "decorations": false,
         "shadow": false,
         "focus": false,

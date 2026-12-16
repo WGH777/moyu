@@ -43,3 +43,10 @@
 
 - 窗口内现有指针事件转换成是否靠近的信号，问候只需要时间和冷却状态。最近一次互动种类沿用现有本地故事上下文。没有新增跨会话用户记录、全局监听、录音、用户心理推测、统计上报或联网功能。未更改工作流和原生权限。
 - 未核实设备表现和第三方资源再分发权。开发参数、模拟情况与待测范围见[集中验收](../../COMPANION_QA.md)。若需正式引入工具、插件、模型或素材，另做候选审查。对照上述提交可回退本次行为，不需要更改存档。
+
+## 2026-12-16 · Windows 主窗口和隔离测试
+
+- 基于 [200f086](https://github.com/WGH777/moyu/commit/200f086fb9a0499ef56a013c1dd2d26881e4ca8e)，复用项目已有 Rust 窗口区域代码、Windows 0.62.2、Tauri 2.12.5 和前端 API。仅查阅 [Windows 窗口区域](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setwindowrgn)、[Tauri 配置](https://v2.tauri.app/reference/config/#noredirectionbitmap)和[默认窗口权限](https://v2.tauri.app/reference/acl/core-permissions/)。没有复制外部代码或引入资源、依赖、录屏、全局热键、鼠标轮询、联网服务或新存档字段。
+- 正式 Windows 构建新增应用内命令 `set_pet_window_region`。只操作调用方的 main 顶层窗口，拒绝外部句柄、非有限坐标、过小或偏离中心的区域及过期缩放。失败时尝试恢复完整区域。旧实验命令仅调试构建可用。置顶查询走已有默认权限，能力清单未更改。
+- 矩形留出动画空间，内部透明间隙可能拦截鼠标。跨屏布局、显示驱动和缩放可能影响窗口表现。可回退本次桌宠提交，存档无需迁移。
+- 本次获准在[独立测试分支](https://github.com/WGH777/moyu/tree/test/pr4-windows-x64-200f086)按固定提交执行云端编译和窗口测试。使用 GitHub 托管 Windows，空仓库权限、匿名获取公开代码、核对两份锁文件和 pnpm 归档摘要，禁用安装脚本。编译会执行锁定的 Rust 构建脚本，未对所有传递依赖做独立审计。测试分支不合并，无第三方 Action、用户密钥、二进制上传或发布。保留原主分支构建暂停状态。

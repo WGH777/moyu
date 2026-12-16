@@ -7,7 +7,7 @@ export const faces = {
   smug: "得意", startled: "受惊", yawn: "哈欠", sleep: "熟睡",
 } as const;
 export type Expression = keyof typeof faces;
-export type Face = Expression | "normal";
+export type Face = Expression | "normal" | "echo";
 // An autonomous performance is not a new entry in the expression picker.
 export type IdleFace = Face | "inspectBell";
 export const expressions = Object.keys(faces) as Expression[];

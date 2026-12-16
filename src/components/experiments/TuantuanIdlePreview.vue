@@ -5,6 +5,7 @@ import original from "../../assets/fish/tuantuan-cropped.png";
 
 import { paintCoat } from "../../pet/coats";
 import { artworkPoint, createCuddle } from "../../pet/interaction";
+import { createTickle } from "../../pet/rhythm";
 import { swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
 import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
 import { createDrawClock, createPerformance, joints, type ActingFace } from "../../pet/choreography";
@@ -14,10 +15,11 @@ import { inside } from "../../pet/life";
 
 const props = withDefaults(defineProps<{
   coat?: number;
+  rhythmic?: boolean;
   navigate?: (ms: number) => SwimPose | undefined;
   screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
 }>(), { coat:0, face: "normal", name: "团团" });
-const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; approach: [near: boolean]; delight: []; unavailable: [] }>();
+const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; approach: [near: boolean]; delight: []; tickle: []; unavailable: [] }>();
 const sleeping = computed(() => props.face === "sleep");
 const visibleFace = computed(() => {
   if (props.face !== "normal") return props.face;
@@ -60,6 +62,7 @@ type Part = typeof parts[number];
 // events need no per-fin inverse transforms.
 const hitParts = [...parts].reverse();
 const contact = createCuddle();
+const tickle = createTickle();
 const paths = new Map(parts.map(p => [p.name, new Path2D(p.path)]));
 const transforms = new Map<Part["name"], PartTransform>();
 let trunk: PartTransform | undefined;
@@ -246,17 +249,21 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
   faceLayer.value?.draw(pose, input, blink, clock, calmTime > 1250);
 }
 
-function leave() {
+function endContact() {
   contact.end();
+  tickle.end();
   quietSample = undefined;
+}
+
+function leave() {
+  endContact();
   if (demo) return;
   motion.leave();
   if (mood.value !== "relaxed") schedule();
 }
 
 function release() {
-  contact.end();
-  quietSample = undefined;
+  endContact();
   demo = undefined;
   motion.release();
   if (mood.value !== "relaxed") schedule();
@@ -337,7 +344,10 @@ function move(event: PointerEvent) {
   }
   if (demo) release();
   const at = event.timeStamp + (host.performance.timeOrigin - performance.timeOrigin);
-  if (motion.move(26 + u * 228, 27 + v * 196, at) && contact.sample(at)) emit("delight");
+  if (motion.move(26 + u * 228, 27 + v * 196, at)) {
+    if (props.rhythmic && tickle.sample(u, v, at)) emit("tickle");
+    if (contact.sample(at)) emit("delight");
+  }
   schedule();
 }
 
@@ -351,7 +361,7 @@ function preview(fast: boolean) {
 }
 
 function stop() {
-  contact.end();
+  endContact();
   host.cancelAnimationFrame(frame);
   frame = 0;
   drawClock.reset();
@@ -431,7 +441,7 @@ onBeforeUnmount(() => {
       @pointerdown="event => event.isPrimary && release()" @pointerup="event => event.isPrimary && release()"
       @pointercancel="event => event.isPrimary && release()">
       <div ref="artwork" class="artwork">
-        <img ref="source" :src="original" :class="{ hidden: ready && !reference }" :draggable="false" alt="" @load="loadMask(source)" />
+        <img ref="source" :src="original" :class="{ hidden: ready && !reference }" :draggable="false" alt="" @load="loadMask(source)" @error="emit('unavailable')" />
         <div ref="body" class="rig" :class="{ moving: running }" v-show="ready && !reference" aria-hidden="true">
           <canvas ref="secondTail" class="other-lobe" width="0" height="0" :style="position(tail)" />
           <canvas v-for="part in parts" :key="part.name"

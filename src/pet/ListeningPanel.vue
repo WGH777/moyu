@@ -21,7 +21,7 @@ const low = computed(()=>!!thought.value && !["unsure","glad","lighter"].include
 const prompt = computed(()=>["今天过得怎么样？","有什么想说的，我听着。","我准备好给你打气啦。","遇到什么离谱事了？"][Object.keys(modes).indexOf(mode.value)]);
 const { covered, composing, cover, reveal, escape, key } =
   useConversationPrivacy(toRef(props,"host"),()=>emit("act","hush"));
-defineExpose({ escape });
+defineExpose({ escape, covered });
 watch(()=>props.paused,()=>{ composing.value=false; });
 function focusField() {
   if (!covered.value && !props.paused && props.host.document.hasFocus())

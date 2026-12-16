@@ -409,3 +409,44 @@ test("减少动态打断无声小动作后不重排第二次，也不推迟自�
   advance(7500);
   assert.equal(pet.asleep.value,true);
 });
+
+test("桌宠的节奏只在本次连续点击生效，切窗、抚摸、拖动与暂停均打断", t => {
+  const {pet,advance,blur,hidden}=mount(t);
+  for(const interrupt of [blur,pet.stroke,pet.resetRhythm,
+    ()=>{hidden(true);hidden(false);},
+    ()=>{pet.paused.value=true;pet.paused.value=false;},
+    ()=>{pet.profile.quiet=true;pet.profile.quiet=false;}]){
+    advance(2000); pet.tap(); advance(100); pet.tap();
+    assert.equal(pet.face.value,"shy");
+    interrupt();
+    advance(750); pet.tap(); advance(100); pet.tap();
+    assert.equal(pet.face.value,"shy");
+  }
+  advance(2000); pet.tap(); advance(120); pet.tap(); advance(800); pet.tap(); advance(100); pet.tap();
+  assert.equal(pet.actingFace.value,"echo");
+  pet.profile.quiet=true;
+  assert.equal(pet.actingFace.value,"normal");
+});
+
+test("节奏互动不打断暂停、倾听和进食，也不会绕过奖励冷却",async t=>{
+  const {pet,advance,hidden,writes}=mount(t);
+  pet.paused.value=true;
+  pet.tap();pet.tickle();
+  pet.paused.value=false;
+  hidden(true);pet.tap();pet.tickle();hidden(false);
+  pet.accompany("listen");pet.tap();pet.tickle();
+  assert.equal(pet.actingFace.value,"attentive");
+  pet.accompany();
+  await nextTick();
+  assert.equal(writes.length,0);
+  pet.feed();pet.tap();pet.tickle();
+  assert.equal(pet.actingFace.value,"star");
+  advance(2800);
+  pet.tickle();
+  assert.equal(pet.actingFace.value,"joy");
+  const base=pet.profile.points;
+  for(let i=0;i<8;i++){pet.tap();advance(100);}
+  assert.equal(pet.profile.points,base+1);
+  await nextTick();
+  assert.deepEqual(Object.keys(writes.at(-1)[1]).sort(),Object.keys(fresh()).sort());
+});
