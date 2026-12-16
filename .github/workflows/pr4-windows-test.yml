@@ -134,13 +134,13 @@ jobs:
           pnpm.cmd run offline
           & $cargoExe fetch --locked --target $target --manifest-path src-tauri/Cargo.toml
           Write-Host 'Compile: fixed Windows x64 source'
-          pnpm.cmd exec tauri build --debug --no-bundle --target $target -- --frozen
+          pnpm.cmd exec tauri build  --no-bundle --target $target -- --frozen
 
           Write-Host 'Verify: source, lockfiles and output'
           & $gitExe diff --quiet HEAD --
           $after = (Get-FileHash -LiteralPath $locks -Algorithm SHA256).Hash
           if (($before -join ',') -cne ($after -join ',')) { throw 'Lockfile bytes changed.' }
-          $exe = Get-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR "$target\debug\moyu.exe")
+          $exe = Get-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR "$target\release\moyu.exe")
           if ($exe.PSIsContainer -or $exe.Length -le 0 -or
               ($exe.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Expected a nonempty regular moyu.exe.'
@@ -164,6 +164,7 @@ jobs:
               [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
               [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr w, out Rect r);
               [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr w,int n);
+              [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process,uint flags);
               [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr w,int n);
               [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point pt);
               [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr w, IntPtr after,int x,int y,int cx,int cy,int flags);
@@ -246,6 +247,23 @@ jobs:
               try { Pump-Desktop 60 } finally { [PetTest]::mouse_event(2*$flag,0,0,0,0) }
               Pump-Desktop 220
           }
+          function Press-PetKey([byte]$key) {
+              if ([PetTest]::GetForegroundWindow() -ne $w) { throw 'Pet window is not the current keyboard target' }
+              [PetTest]::keybd_event($key,0,0,0)
+              try { Pump-Desktop 50 } finally { [PetTest]::keybd_event($key,0,2,0) }
+          }
+          function Check-BackgroundClick {
+              $r=[PetTest]::Bounds($w)
+              $px=$r.Left+6
+              $py=$r.Top+6
+              if (![PetTest]::SetCursorPos($px,$py)) { throw 'Cannot move the cursor' }
+              Pump-Desktop 100
+              if ([PetTest]::Root($px,$py) -ne $back.Handle) { throw 'Corner is outside the test fixture' }
+              [PetTest]::mouse_event(2,0,0,0,0)
+              try { Pump-Desktop 65 } finally { [PetTest]::mouse_event(4,0,0,0,0) }
+              Wait-PetState { [PetTest]::GetForegroundWindow() -eq $back.Handle } 'Foreground switched by clicking an empty corner'
+              Pump-Desktop 260
+          }
           function Move-Pet([int]$direction) {
               $before=[PetTest]::Bounds($w)
               $x=[int]($before.Left+150*$scale)
@@ -280,7 +298,7 @@ jobs:
           if ($focused -ne $back.Handle) { throw 'Focus fixture is not ready' }
           $webview = Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe' -ErrorAction SilentlyContinue
           Write-Host "WebView2 installed $($webview.VersionInfo.FileVersion)"
-          $p = Start-Process -FilePath $exe.FullName -NoNewWindow -PassThru
+          $p = Start-Process -FilePath $exe.FullName -PassThru
           $issues = [System.Collections.Generic.List[string]]::new()
           try {
               Wait-PetState { $p.Refresh(); $p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -eq "摸鱼 · 团团" } 'Window created' 20000
@@ -332,16 +350,38 @@ jobs:
               Wait-PetState { ![PetTest]::Compact($w) } 'Right click opened the controls'
               Click-Pet 182 27
               Wait-PetState { ([PetTest]::GetWindowLong($w,-20) -band 8) -ne 0 } 'Pin on'
+              Press-PetKey 27
+              Wait-PetState { [PetTest]::Compact($w) } 'Esc restored compact area'
+              Press-PetKey 9
+              Wait-PetState { ![PetTest]::Compact($w) } 'Tab opened the controls'
+              Press-PetKey 27
+              Wait-PetState { [PetTest]::Compact($w) } 'Esc closed the keyboard menu'
+              $beforeResources=[PetTest]::GetGuiResources($p.Handle,0)
+              foreach ($n in 1..5) {
+                  Click-Pet 150 207 $true
+                  Wait-PetState { ![PetTest]::Compact($w) } "Open cycle $n"
+                  Click-Pet 150 207 $true
+                  Wait-PetState { [PetTest]::Compact($w) } "Close cycle $n"
+              }
+              Write-Host "Pet GDI count before and after five cycles $beforeResources $([PetTest]::GetGuiResources($p.Handle,0))"
+              Check-BackgroundClick
+              Click-Pet 150 207 $true
+              Wait-PetState { ![PetTest]::Compact($w) } 'Reopen after switching focus'
               Click-Pet 182 27
               Wait-PetState { ([PetTest]::GetWindowLong($w,-20) -band 8) -eq 0 } 'Pin off'
-              if ([PetTest]::GetForegroundWindow() -ne $w) { throw 'Keyboard focus missing after click' }
-              [PetTest]::keybd_event(27,0,0,0)
-              [PetTest]::keybd_event(27,0,2,0)
-              Wait-PetState { [PetTest]::Compact($w) } 'Esc restored compact area'
+              Click-Pet 227 349
+              Wait-PetState { [PetTest]::Compact($w) } 'Selecting the nap restores compact area'
               Move-Pet 1
               Move-Pet -1
               Click-Pet 150 207 $true
               Wait-PetState { ![PetTest]::Compact($w) } 'Menu available after successive drags'
+              Click-Pet 284 349
+              Pump-Desktop 450
+              if ([PetTest]::Compact($w)) { throw 'Conversation did not keep expanded area' }
+              Press-PetKey 27
+              Wait-PetState { [PetTest]::Compact($w) } 'Esc collapsed the conversation'
+              Click-Pet 150 207 $true
+              Wait-PetState { ![PetTest]::Compact($w) } 'Can reopen controls after hiding conversation'
               Click-Pet 318 27
               if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Exit button did not close cleanly' }
               Write-Host 'PASS Exit button returned code 0'
