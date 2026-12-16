@@ -17,7 +17,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $sha = '200f086fb9a0499ef56a013c1dd2d26881e4ca8e'
+          $sha = 'c570a3f1713f62b0ca84efc4f9c16c1eb7361075'
           $target = 'x86_64-pc-windows-msvc'
           if ($env:ImageOS -cne 'win22' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Unexpected runner' }
           Write-Host "Image $env:ImageOS $env:ImageVersion $env:RUNNER_ARCH"
@@ -143,21 +143,164 @@ jobs:
           $digest = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           Write-Host "$($exe.Name) $($exe.Length) bytes SHA-256 $digest"
 
+          # Only runs on the disposable, hosted test desktop. Never send input to an unrelated window.
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_REF -cne 'refs/heads/test/pr4-windows-x64-200f086') { throw 'Wrong environment' }
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class PetTest {
+              [StructLayout(LayoutKind.Sequential)] public struct Point { public int X,Y; }
+              [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
+              [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+              [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
+              [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
+              [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr w);
+              [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
+              [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr w, out Rect r);
+              [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr w,int n);
+              [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr w,int n);
+              [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point pt);
+              [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr w, IntPtr after,int x,int y,int cx,int cy,int flags);
+              [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+              [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data, UIntPtr info);
+              [DllImport("user32.dll")] public static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr info);
+              [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr w);
+              [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr w,IntPtr dc);
+              [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc,int x,int y);
+              public static IntPtr Root(int x,int y) {
+                  return GetAncestor(WindowFromPoint(new Point { X=x, Y=y }),2);
+              }
+              public static Rect Bounds(IntPtr w) {
+                  Rect r;
+                  if(!GetWindowRect(w,out r)) throw new Exception("Window unavailable");
+                  return r;
+              }
+              public static bool Compact(IntPtr w) {
+                  Rect r;
+                  return GetWindowRgnBox(w,out r) >= 2 && r.Left>0 && r.Top>0;
+              }
+              public static int Gold(IntPtr w) {
+                  Rect r=Bounds(w);
+                  int result=0;
+                  IntPtr dc=GetDC(IntPtr.Zero);
+                  try {
+                      for(int i=25;i<76;i+=5) for(int j=36;j<71;j+=5) {
+                          int x=r.Left+(r.Right-r.Left)*i/100,y=r.Top+(r.Bottom-r.Top)*j/100;
+                          if(Root(x,y)!=w) continue;
+                          uint p=GetPixel(dc,x,y);
+                          if ((p&255)>175 && ((p>>16)&255)<160 && ((p>>8)&255)>50) result++;
+                      }
+                      return result;
+                  } finally { ReleaseDC(IntPtr.Zero,dc); }
+              }
+          }
+          '@
+          [void][PetTest]::SetThreadDpiAwarenessContext([IntPtr](-4))
+          function Pump-Desktop([int]$ms) {
+              $watch=[Diagnostics.Stopwatch]::StartNew()
+              do { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 16 } while ($watch.ElapsedMilliseconds -lt $ms)
+          }
+          function Wait-PetState([scriptblock]$until,[string]$check,[int]$limit=5000) {
+              $watch=[Diagnostics.Stopwatch]::StartNew()
+              do {
+                  Pump-Desktop 60
+                  if (& $until) { Write-Host "PASS $check"; return }
+                  if ($p.HasExited) { throw "Early exit during $check with $($p.ExitCode)" }
+              } while ($watch.ElapsedMilliseconds -lt $limit)
+              throw "Timeout: $check"
+          }
+          function Click-Pet([int]$x,[int]$y,[bool]$right=$false) {
+              $r=[PetTest]::Bounds($w)
+              $px=[int]($r.Left+$x*$scale)
+              $py=[int]($r.Top+$y*$scale)
+              if (![PetTest]::SetCursorPos($px,$py)) { throw 'Cannot move the cursor' }
+              Pump-Desktop 100
+              if ([PetTest]::Root($px,$py) -ne $w) { throw "Point outside pet window ($x,$y)" }
+              $flag=if ($right) {8} else {2}
+              [PetTest]::mouse_event($flag,0,0,0,0)
+              try { Pump-Desktop 60 } finally { [PetTest]::mouse_event(2*$flag,0,0,0,0) }
+              Pump-Desktop 220
+          }
+          function Move-Pet([int]$direction) {
+              $before=[PetTest]::Bounds($w)
+              $x=[int]($before.Left+150*$scale)
+              $y=[int]($before.Top+207*$scale)
+              [void][PetTest]::SetCursorPos($x,$y)
+              Pump-Desktop 120
+              if ([PetTest]::Root($x,$y) -ne $w) { throw 'Drag start outside pet' }
+              [PetTest]::mouse_event(2,0,0,0,0)
+              try {
+                  Pump-Desktop 110
+                  foreach ($dx in @(12,22,32,45,54,68)) {
+                      [void][PetTest]::SetCursorPos(($x+$dx*$direction),$y)
+                      Pump-Desktop 90
+                  }
+              } finally { [PetTest]::mouse_event(4,0,0,0,0) }
+              Pump-Desktop 350
+              $delta=[PetTest]::Bounds($w).Left-$before.Left
+              if ($direction*$delta -lt 15 -or $direction*$delta -gt 90) { throw "Unexpected drag delta $delta" }
+              Write-Host "PASS Native drag dx=$delta"
+          }
+          $back=[Windows.Forms.Form]::new()
+          $back.Text='Isolated focus target'
+          $back.StartPosition='Manual'
+          $back.FormBorderStyle='None'
+          $back.Bounds=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+          $back.BackColor=[Drawing.Color]::FromArgb(20,55,88)
+          $back.Show()
+          $back.Activate()
+          [void][PetTest]::SetForegroundWindow($back.Handle)
+          Pump-Desktop 250
+          $focused=[PetTest]::GetForegroundWindow()
+          if ($focused -ne $back.Handle) { throw 'Focus fixture is not ready' }
+          $webview = Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe' -ErrorAction SilentlyContinue
+          Write-Host "WebView2 installed $($webview.VersionInfo.FileVersion)"
           $p = Start-Process -FilePath $exe.FullName -PassThru
           try {
-            for ($i = 0; $i -lt 100; $i++) {
-              $p.Refresh()
-              if ($p.HasExited) { throw "Startup failed: $($p.ExitCode)" }
-              if ($p.MainWindowHandle -ne 0) { break }
-              Start-Sleep -Milliseconds 200
-            }
-            Start-Sleep -Seconds 4
-            $p.Refresh()
-            if ($p.HasExited -or !$p.Responding -or $p.MainWindowHandle -eq 0) { throw 'No responsive window' }
-            Write-Host "Startup: $($p.MainWindowTitle)"
-            if (!$p.CloseMainWindow() -or !$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Window did not exit cleanly' }
-            Write-Host 'Window closed normally'
+              Wait-PetState { $p.Refresh(); $p.MainWindowHandle -ne 0 } 'Window created' 20000
+              $w=$p.MainWindowHandle
+              $dpi=[PetTest]::GetDpiForWindow($w)
+              $scale=$dpi/96.0
+              $r=[PetTest]::Bounds($w)
+              $width=$r.Right-$r.Left
+              $height=$r.Bottom-$r.Top
+              Write-Host "Title $($p.MainWindowTitle) size $width x $height DPI $dpi"
+              if (!$p.Responding -or [Math]::Abs($width-340*$scale) -gt 2 -or [Math]::Abs($height-390*$scale) -gt 2) { throw 'Unexpected window geometry' }
+              if (([PetTest]::GetWindowLong($w,-16) -band 0x00C40000) -ne 0) { throw 'Unexpected frame or resize border' }
+              Wait-PetState { [PetTest]::Compact($w) } 'WebView2 applied compact region' 20000
+              Pump-Desktop 650
+              if ([PetTest]::GetForegroundWindow() -ne $focused) { throw 'Pet changed the initial foreground window' }
+              Write-Host 'PASS Start without stealing focus'
+              if (![PetTest]::SetWindowPos($w,0,85,72,0,0,17)) { throw 'Could not position test window' }
+              Pump-Desktop 350
+              $r=[PetTest]::Bounds($w)
+              foreach($x in @(($r.Left+6),($r.Right-6))) {
+                  foreach($y in @(($r.Top+6),($r.Bottom-6))) {
+                      if ([PetTest]::Root($x,$y) -ne $back.Handle) { throw 'A corner blocks the underlying test window' }
+                  }
+              }
+              Write-Host 'PASS Four corners hit the underlying test window'
+              Wait-PetState { [PetTest]::Gold($w) -ge 5 } 'Golden artwork visible in central area'
+              Click-Pet 150 207 $true
+              Wait-PetState { ![PetTest]::Compact($w) } 'Right click opened the controls'
+              Click-Pet 182 27
+              Wait-PetState { ([PetTest]::GetWindowLong($w,-20) -band 8) -ne 0 } 'Pin on'
+              Click-Pet 182 27
+              Wait-PetState { ([PetTest]::GetWindowLong($w,-20) -band 8) -eq 0 } 'Pin off'
+              if ([PetTest]::GetForegroundWindow() -ne $w) { throw 'Keyboard focus missing after click' }
+              [PetTest]::keybd_event(27,0,0,0)
+              [PetTest]::keybd_event(27,0,2,0)
+              Wait-PetState { [PetTest]::Compact($w) } 'Esc restored compact area'
+              Move-Pet 1
+              Move-Pet -1
+              Click-Pet 150 207 $true
+              Wait-PetState { ![PetTest]::Compact($w) } 'Menu available after successive drags'
+              Click-Pet 318 27
+              if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Exit button did not close cleanly' }
+              Write-Host 'PASS Exit button returned code 0'
           } finally {
-            if (!$p.HasExited) { $p.Kill($true) }
-            $p.Dispose()
+              if (!$p.HasExited) { $p.Kill($true) }
+              $p.Dispose()
+              $back.Dispose()
           }
