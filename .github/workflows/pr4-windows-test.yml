@@ -17,7 +17,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $sha = '1f0cb2ad4da911717d57d226dc54252cc399bc29'
+          $sha = '3fe5bed2d4832611db2fe15c6d932f6e526b0048'
           $target = 'x86_64-pc-windows-msvc'
           if ($env:ImageOS -cne 'win22' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Unexpected runner' }
           Write-Host "Image $env:ImageOS $env:ImageVersion $env:RUNNER_ARCH"
@@ -161,6 +161,8 @@ jobs:
               [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
               [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
               [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr w);
+              [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
+              [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w,int mode);
               [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
               [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr w, out Rect r);
               [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr w,int n);
@@ -284,6 +286,79 @@ jobs:
               if ($direction*$delta -lt 15 -or $direction*$delta -gt 90) { throw "Unexpected drag delta $delta" }
               Write-Host "PASS Native drag dx=$delta"
           }
+          # Attach only to the process launched by this job and its WebView2 descendants.
+          function Get-PetProcesses {
+              $tree=[Collections.Generic.HashSet[int]]::new()
+              [void]$tree.Add($p.Id)
+              $children=@(Get-CimInstance -ClassName Win32_Process -Filter "Name='msedgewebview2.exe'" -Property ProcessId,ParentProcessId)
+              do {
+                  $old=$tree.Count
+                  foreach ($child in $children) {
+                      if ($tree.Contains([int]$child.ParentProcessId)) { [void]$tree.Add([int]$child.ProcessId) }
+                  }
+              } while ($tree.Count -gt $old)
+              if ($tree.Count -lt 2) { throw 'Missing WebView2 process tree' }
+              return @($tree | Sort-Object)
+          }
+          function Read-PetCounters([int[]]$processIds) {
+              $cpuMs=0.0
+              $privateBytes=0L
+              $members=[Collections.Generic.List[string]]::new()
+              foreach ($item in @(Get-Process -Id $processIds -ErrorAction SilentlyContinue)) {
+                  try {
+                      if ($item.HasExited -or ($item.ProcessName -notin 'moyu','msedgewebview2')) { continue }
+                      $members.Add(('{0}-{1}' -f $item.Id,$item.StartTime.Ticks))
+                      $cpuMs+=$item.TotalProcessorTime.TotalMilliseconds
+                      $privateBytes+=$item.PrivateMemorySize64
+                  } finally { $item.Dispose() }
+              }
+              return [pscustomobject]@{Time=[Diagnostics.Stopwatch]::GetTimestamp();Cpu=$cpuMs;Bytes=$privateBytes;Members=(($members|Sort-Object) -join '/');Count=$members.Count}
+          }
+          function Measure-PetStage([string]$state,[int]$duration=12000,[int]$rounds=2) {
+              $swipe=$state -eq 'stroke'
+              $iconic=$state -eq 'minimized'
+              $bounds=[PetTest]::Bounds($w)
+              if (!$iconic) {
+                  if (!$swipe) { [void][PetTest]::SetCursorPos(($bounds.Left+6),($bounds.Top+6)) }
+                  if (![PetTest]::Compact($w)) { throw "The menu was left open before $state" }
+              }
+              Pump-Desktop 2400
+              for($i=1;$i -le $rounds;$i++) {
+                  for($attempt=1;$attempt -le 3;$attempt++) {
+                      $ids=@(Get-PetProcesses)
+                      $start=Read-PetCounters $ids
+                      $watch=[Diagnostics.Stopwatch]::StartNew()
+                      $moves=0
+                      do {
+                          if ($swipe) {
+                              $px=[int]($bounds.Left+$scale*(148+36*[Math]::Sin($watch.Elapsed.TotalSeconds*5.2)))
+                              $py=[int]($bounds.Top+$scale*204)
+                              if ([PetTest]::Root($px,$py) -ne $w -or ![PetTest]::SetCursorPos($px,$py)) { throw 'Stroke lost the test window' }
+                              $moves++
+                          }
+                          [Windows.Forms.Application]::DoEvents()
+                          Start-Sleep -Milliseconds 16
+                      } while ($watch.ElapsedMilliseconds -lt $duration)
+                      $end=Read-PetCounters $ids
+                      $after=@(Get-PetProcesses)
+                      if ($start.Count -eq $ids.Count -and $start.Members -ceq $end.Members -and ($ids -join ',') -ceq ($after -join ',')) { break }
+                      Write-Host "Discard unstable process set for $state interval $i"
+                      if ($attempt -eq 3) {throw "WebView2 process tree unstable for $state"}
+                  }
+                  $ms=1000.0*($end.Time-$start.Time)/[Diagnostics.Stopwatch]::Frequency
+                  $cpu=$end.Cpu-$start.Cpu
+                  if ($p.HasExited -or !$p.Responding -or $ms -lt $duration-20 -or $cpu -lt 0) { throw "Invalid timing or lost process during $state" }
+                  if ([PetTest]::IsIconic($w) -ne $iconic) { throw "Window state changed during $state" }
+                  $record=[ordered]@{
+                      phase=$state;sample=$i;milliseconds=[Math]::Round($ms);logicalCores=[Environment]::ProcessorCount
+                      processes=$start.Count;cpuMs=[Math]::Round($cpu,1);totalCpuPct=[Math]::Round(100*$cpu/$ms/[Environment]::ProcessorCount,3)
+                      privateStartMiB=[Math]::Round($start.Bytes/1MB,2);privateEndMiB=[Math]::Round($end.Bytes/1MB,2)
+                      mainGdi=[PetTest]::GetGuiResources($p.Handle,0);mouseMoves=$moves
+                  }
+                  Write-Host ('PETPERF '+($record | ConvertTo-Json -Compress))
+              }
+          }
+
           $back=[Windows.Forms.Form]::new()
           $back.Text='Isolated focus target'
           $back.StartPosition='Manual'
@@ -346,6 +421,8 @@ jobs:
               Write-Host "Background samples inside pet region before and after recoloring: $clear1 and $clear2"
               if ($clear1 -lt 8 -or $clear2 -lt 8) { $issues.Add('Transparent composition') }
               else { Write-Host 'PASS Transparent pixels follow changes in the underlying window' }
+              Measure-PetStage 'idle'
+              Measure-PetStage 'stroke'
               Click-Pet 150 207 $true
               Wait-PetState { ![PetTest]::Compact($w) } 'Right click opened the controls'
               Click-Pet 182 27
@@ -371,10 +448,29 @@ jobs:
               Wait-PetState { ([PetTest]::GetWindowLong($w,-20) -band 8) -eq 0 } 'Pin off'
               Click-Pet 227 349
               Wait-PetState { [PetTest]::Compact($w) } 'Selecting the nap restores compact area'
+              Measure-PetStage 'nap'
               Move-Pet 1
               Move-Pet -1
               Click-Pet 150 207 $true
               Wait-PetState { ![PetTest]::Compact($w) } 'Menu available after successive drags'
+              Click-Pet 250 27
+              Press-PetKey 27
+              Wait-PetState { [PetTest]::Compact($w) } 'Pause and close controls'
+              Measure-PetStage 'paused'
+              Click-Pet 150 207 $true
+              Wait-PetState { ![PetTest]::Compact($w) } 'Reopen while paused'
+              Click-Pet 250 27
+              Press-PetKey 27
+              Wait-PetState { [PetTest]::Compact($w) } 'Resume and close controls'
+              [void][PetTest]::ShowWindow($w,6)
+              Wait-PetState { [PetTest]::IsIconic($w) } 'Minimized'
+              Measure-PetStage 'minimized'
+              [void][PetTest]::ShowWindow($w,9)
+              [void][PetTest]::SetWindowPos($w,0,85,72,0,0,17)
+              Wait-PetState { ![PetTest]::IsIconic($w) -and [PetTest]::Compact($w) } 'Restored compact area' 9000
+              Wait-PetState { [PetTest]::Gold($w) -ge 5 } 'Fish visible again after restore' 9000
+              Click-Pet 150 207 $true
+              Wait-PetState { ![PetTest]::Compact($w) } 'Controls available after restore'
               Click-Pet 284 349
               Pump-Desktop 450
               if ([PetTest]::Compact($w)) { throw 'Conversation did not keep expanded area' }
