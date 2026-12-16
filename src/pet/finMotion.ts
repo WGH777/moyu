@@ -43,6 +43,7 @@ export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: n
   const step = Math.ceil(reach / 12);
   const points = new Float32Array(Math.ceil(reach / step) + 1);
   const drawn = new Float32Array(points.length);
+  const tolerance = .35;
   let bent = false;
 
   function draw(angle: number, time: number, still: boolean) {
@@ -60,20 +61,33 @@ export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: n
     // Render adjoining affine segments from the clean texture, never from
     // the previous frame. Keep the original pixels behind the root intact.
     let dirty = false;
+    let first = points.length, last = -1;
     for (let i = 0; i < points.length; i++) {
       const x = Math.min(to, from + i * step);
       points[i] = side * trail.deflection((x - root) * side, reach, margin - 2);
-      if (Math.abs(points[i] - drawn[i]) > .35) dirty = true;
+      const change = Math.abs(points[i] - drawn[i]);
+      if (change > tolerance) dirty = true;
+      // On a redraw, also update joints past a quarter of the limit.
+      // This keeps small changes from triggering more tail copies later.
+      if (change > tolerance / 4) {
+        first = Math.min(first, i);
+        last = i;
+      }
     }
     // Subpixel changes accumulate against the last drawn shape. Rotation
     // still runs every frame, including very slow breathing during sleep.
     if (!dirty) return false;
-    drawn.set(points);
-    ctx.clearRect(from, 0, reach, height);
-    for (let i = 0; i < points.length - 1; i++) {
+    // Each moved joint affects both adjacent strips. Keep the outer seam
+    // anchored to the pixels that remain on the canvas, also for hit tests.
+    for (let i = first; i <= last; i++) drawn[i] = points[i];
+    const start = Math.max(0, first - 1);
+    const end = Math.min(points.length - 1, last + 1);
+    const left = from + start * step;
+    ctx.clearRect(left, 0, Math.min(to, from + end * step) - left, height);
+    for (let i = start; i < end; i++) {
       const x = from + i * step;
       const w = Math.min(step, to - x);
-      ctx.setTransform(1, (points[i+1] - points[i]) / w, 0, 1, x, points[i]);
+      ctx.setTransform(1, (drawn[i+1] - drawn[i]) / w, 0, 1, x, drawn[i]);
       ctx.drawImage(original, x, 0, w, height, 0, 0, w, height);
     }
     ctx.resetTransform();

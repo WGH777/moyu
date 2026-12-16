@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTailCopy, flexibleFin } from "../src/pet/finMotion.ts";
+import { angleTrail, createTailCopy, flexibleFin } from "../src/pet/finMotion.ts";
+import { createPerformance, joints } from "../src/pet/choreography.ts";
+import { createLayeredMotion } from "../src/components/experiments/layeredMotion.ts";
 import { tailProjection, unproject } from "../src/pet/swimming.ts";
 
 const pivot = [962,720];
@@ -50,28 +52,42 @@ test("转身过半前后按左右跟踪鳍尖，来回换向不跳边", () => {
 
 function canvas(width, height) {
   const tile = { width, height, style:{}, getContext:()=>ctx };
-  const ctx = { canvas:tile, strips:[], copies:0, clearRect(){}, resetTransform(){},
-    drawImage(){ this.copies++; },
+  const ctx = { canvas:tile, strips:[], copies:0, resetTransform(){},
+    clearRect(x,y,w,h){ this.cleared = {x,y,w,h}; },
+    drawImage(image,x,y,w){
+      this.copies++;
+      if (w !== undefined) this.strips.at(-1).w = w;
+    },
     setTransform(a,b,c,d,x,y){ this.strips.push({x,y,slope:b}); } };
   return tile;
 }
 
-test("触摸坐标跟随实际画出的鳍尖，包含反向胸鳍、末段和跳过重绘的帧", t => {
+function mockCanvas(t) {
   const before = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => {
     if (before) Object.defineProperty(globalThis,"document",before);
     else delete globalThis.document;
   });
   globalThis.document = { createElement:()=>canvas(0,0) };
-  for (const [width, root, side, margin] of [[481,132,1,48],[242,204,-1,24],[320,55,1,24]]) {
-    const ctx = canvas(width,500).getContext("2d");
+}
+
+// Name, canvas dimensions, root, direction, margin and tip delay in ms.
+const fins = [
+  ["tail",481,994,132,1,48,225],
+  ["left",242,375,204,-1,24,145],
+  ["right",320,422,55,1,24,145],
+];
+
+test("触摸坐标跟随实际画出的鳍尖，包含反向胸鳍、末段和跳过重绘的帧", t => {
+  mockCanvas(t);
+  for (const [,width,height,root,side,margin] of fins) {
+    const ctx = canvas(width,height).getContext("2d");
     const fin = flexibleFin(ctx,root,side,margin);
     assert.equal(fin.draw(-13,0,false),false);
     assert.equal(fin.draw(15,80,false),true);
     assert.equal(fin.offsetAt(root),0);
-    const end = side < 0 ? root : width;
-    for (const [i,strip] of ctx.strips.entries()) {
-      const right = ctx.strips[i+1]?.x ?? end;
+    for (const strip of ctx.strips) {
+      const right = strip.x + strip.w;
       for (const x of [strip.x,(strip.x+right)/2,right]) {
         assert.ok(Math.abs(fin.offsetAt(x)-strip.y-(x-strip.x)*strip.slope) < .00001);
       }
@@ -82,6 +98,79 @@ test("触摸坐标跟随实际画出的鳍尖，包含反向胸鳍、末段和�
     assert.equal(fin.offsetAt(tip),frozen);
     fin.draw(15,81,true);
     assert.equal(fin.offsetAt(tip),0);
+  }
+});
+
+test("反复换向只清除重画区，保留段和新段共用接缝，命中与实际弯曲一致", t => {
+  mockCanvas(t);
+  for (const [name,width,height,root,side,margin,delay] of fins) {
+    const ctx = canvas(width,height).getContext("2d");
+    const fin = flexibleFin(ctx,root,side,margin), trail = angleTrail(delay);
+    const from = side > 0 ? root : 0, to = side > 0 ? width : root;
+    const step = Math.ceil((to-from)/12), painted = new Map();
+    let partial = 0;
+    for (let frame=0; frame<300; frame++) {
+      const time = frame * 1000/60;
+      const angle = frame < 240 ? 3*Math.sin(time/430) : 24*Math.sin(time/75);
+      ctx.strips.length = 0;
+      ctx.cleared = undefined;
+      trail.push(time,angle);
+      const dirty = fin.draw(angle,time,false);
+      assert.equal(dirty,!!ctx.cleared);
+      assert.equal(dirty,!!ctx.strips.length);
+      if (dirty) {
+        let x = ctx.cleared.x;
+        assert.equal((x-from)%step,0);
+        for (const strip of ctx.strips) {
+          assert.equal(strip.x,x);
+          assert.equal(strip.w,Math.min(step,to-x));
+          painted.set(x,strip);
+          x += strip.w;
+        }
+        assert.deepEqual(ctx.cleared,{x:ctx.strips[0].x,y:0,w:x-ctx.strips[0].x,h:height});
+        assert.ok(ctx.cleared.x >= from && x <= to);
+        if (ctx.cleared.w < to-from) partial++;
+      }
+      // Retain the old transforms outside the cleared region. Both sides
+      // of a shared edge must agree with the same hit-test coordinate.
+      for (let x=from; x<to; x+=step) {
+        const strip = painted.get(x);
+        const end = Math.min(to,x+step);
+        for (const p of [x,end]) {
+          const actual = strip ? strip.y + (p-x)*strip.slope : 0;
+          assert.ok(Math.abs(fin.offsetAt(p)-actual) < 1e-5,name);
+          const target = side*trail.deflection((p-root)*side,to-from,margin-2);
+          assert.ok(Math.abs(actual-target) <= .35001,name);
+        }
+      }
+    }
+    assert.ok(partial > 0,name);
+  }
+});
+
+test("十秒待机和入睡时减少鳍片绘制，保留尾尖与左右胸鳍的动作", t => {
+  mockCanvas(t);
+  // Total canvas updates on 6758a84 for each fixed 600-step sequence.
+  for (const [face,baseline] of [["normal",1345],["sleep",593]]) {
+    const track = createPerformance(), motion = createLayeredMotion();
+    const layers = fins.map(([name,w,h,root,side,margin]) => {
+      const ctx = canvas(w,h).getContext("2d");
+      return { name,ctx,fin:flexibleFin(ctx,root,side,margin),updates:0 };
+    });
+    for (let i=0; i<600; i++) {
+      const dt = 1000/60;
+      const { pose,phase,clock } = track.step(face,dt);
+      const angles = joints(pose,phase,motion.step(clock,dt));
+      for (const layer of layers) {
+        if (layer.fin.draw(angles[layer.name],clock,false)) layer.updates++;
+      }
+    }
+    const updates = layers.reduce((n,layer) => n+layer.updates,0);
+    const draws = layers.reduce((n,layer) => n+layer.ctx.copies,0);
+    t.diagnostic(`${face} · 画布更新 ${updates} 次，分段绘制 ${draws} 次`);
+    for (const layer of layers) assert.ok(layer.updates > 100,layer.name);
+    assert.ok(updates <= baseline);
+    assert.ok(draws < updates*12*.85);
   }
 });
 
