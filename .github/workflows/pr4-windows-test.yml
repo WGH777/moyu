@@ -1,0 +1,29 @@
+name: PR 4 isolated Windows checks
+on:
+  push:
+    branches: ['test/pr4-windows-x64-200f086']
+    paths: ['.github/workflows/pr4-windows-test.yml']
+permissions: {}
+jobs:
+  inspect:
+    if: github.repository == 'WGH777/moyu' && github.actor == 'WGH777'
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - name: Check preinstalled tools only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:RUSTUP_AUTO_INSTALL = '0'
+          Write-Host "Image $env:ImageOS $env:ImageVersion $env:RUNNER_ARCH"
+          git.exe --version
+          node.exe --version
+          Get-ChildItem -Directory (Join-Path $env:RUNNER_TOOL_CACHE 'node') | Select-Object -ExpandProperty Name
+          rustup.exe toolchain list
+          rustc.exe -Vv
+          cargo.exe --version
+          Get-ChildItem -Directory 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC' | Select-Object -ExpandProperty Name
+          Get-ChildItem -Directory 'C:\Program Files (x86)\Windows Kits\10\Lib' | Select-Object -ExpandProperty Name
+          $webview = Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe' -ErrorAction SilentlyContinue
+          if ($webview) { Write-Host "WebView2 $($webview.VersionInfo.FileVersion)" } else { Write-Host 'WebView2 not detected in Program Files' }
