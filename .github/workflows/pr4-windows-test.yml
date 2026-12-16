@@ -185,6 +185,25 @@ jobs:
                   Rect r;
                   return GetWindowRgnBox(w,out r) >= 2 && r.Left>0 && r.Top>0;
               }
+              public static int ClearSamples(IntPtr w, int red, int green, int blue) {
+                  Rect r, box=Bounds(w);
+                  if(GetWindowRgnBox(w,out r)<2) throw new Exception("No compact area");
+                  IntPtr dc=GetDC(IntPtr.Zero);
+                  int count=0;
+                  try {
+                      foreach(int dx in new int[]{r.Left+10,r.Right-10}) {
+                          for(int dy=r.Top+12;dy<r.Bottom-12;dy+=18) {
+                              int x=box.Left+dx, y=box.Top+dy;
+                              if(Root(x,y)!=w) continue;
+                              uint p=GetPixel(dc,x,y);
+                              if(Math.Abs((int)(p&255)-red)<5 &&
+                                 Math.Abs((int)((p>>8)&255)-green)<5 &&
+                                 Math.Abs((int)((p>>16)&255)-blue)<5) count++;
+                          }
+                      }
+                      return count;
+                  } finally { ReleaseDC(IntPtr.Zero,dc); }
+              }
               public static int Gold(IntPtr w) {
                   Rect r=Bounds(w);
                   int result=0;
@@ -261,7 +280,8 @@ jobs:
           if ($focused -ne $back.Handle) { throw 'Focus fixture is not ready' }
           $webview = Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe' -ErrorAction SilentlyContinue
           Write-Host "WebView2 installed $($webview.VersionInfo.FileVersion)"
-          $p = Start-Process -FilePath $exe.FullName -PassThru
+          $p = Start-Process -FilePath $exe.FullName -NoNewWindow -PassThru
+          $issues = [System.Collections.Generic.List[string]]::new()
           try {
               Wait-PetState { $p.Refresh(); $p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -eq "摸鱼 · 团团" } 'Window created' 20000
               $w=$p.MainWindowHandle
@@ -275,10 +295,10 @@ jobs:
               $style=[PetTest]::GetWindowLong($w,-16)
               $ex=[PetTest]::GetWindowLong($w,-20)
               Write-Host ("Styles {0:X8} {1:X8}" -f $style,$ex)
-              $issues = [System.Collections.Generic.List[string]]::new()
               if (($style -band 0x00040000) -ne 0) { $issues.Add("Resizable frame") }
               Wait-PetState { [PetTest]::Compact($w) } 'WebView2 applied compact region' 20000
               Pump-Desktop 650
+              Write-Host "Windows: fixture $focused $($back.Bounds) pet $w foreground $([PetTest]::GetForegroundWindow())"
               if ([PetTest]::GetForegroundWindow() -ne $focused) {
                   Write-Host "Did the pet have foreground? $([PetTest]::GetForegroundWindow() -eq $w)"
                   $issues.Add("Initial foreground window changed")
@@ -286,14 +306,28 @@ jobs:
               if (![PetTest]::SetWindowPos($w,0,85,72,0,0,17)) { throw 'Could not position test window' }
               Pump-Desktop 350
               $r=[PetTest]::Bounds($w)
+              Write-Host "Moved to $($r.Left), $($r.Top) center hit $([PetTest]::Root(($r.Left+150),($r.Top+207)))"
+              $region = [PetTest+Rect]::new()
+              [void][PetTest]::GetWindowRgnBox($w,[ref]$region)
+              Write-Host "Region $($region.Left) $($region.Top) $($region.Right) $($region.Bottom)"
               foreach($x in @(($r.Left+6),($r.Right-6))) {
                   foreach($y in @(($r.Top+6),($r.Bottom-6))) {
-                      if ([PetTest]::Root($x,$y) -ne $back.Handle) { throw 'A corner blocks the underlying test window' }
+                      $hit=[PetTest]::Root($x,$y)
+                      Write-Host "Corner ($x,$y) hit $hit"
+                      if ($hit -ne $back.Handle) { $issues.Add("Corner ($x,$y) does not reach underlying test window") }
                   }
               }
-              Write-Host 'PASS Four corners hit the underlying test window'
+              if (!($issues -match 'Corner')) { Write-Host 'PASS Four corners hit the underlying test window' }
               Write-Host "Golden samples $([PetTest]::Gold($w))"
               try { Wait-PetState { [PetTest]::Gold($w) -ge 5 } 'Golden artwork visible in central area' } catch { $issues.Add("Artwork visibility") }
+              $clear1=[PetTest]::ClearSamples($w,20,55,88)
+              $back.BackColor=[Drawing.Color]::FromArgb(67,129,92)
+              $back.Refresh()
+              Pump-Desktop 450
+              $clear2=[PetTest]::ClearSamples($w,67,129,92)
+              Write-Host "Background samples inside pet region before and after recoloring: $clear1 and $clear2"
+              if ($clear1 -lt 8 -or $clear2 -lt 8) { $issues.Add('Transparent composition') }
+              else { Write-Host 'PASS Transparent pixels follow changes in the underlying window' }
               Click-Pet 150 207 $true
               Wait-PetState { ![PetTest]::Compact($w) } 'Right click opened the controls'
               Click-Pet 182 27
