@@ -35,12 +35,17 @@ jobs:
           }
           $gitExe = 'C:\Program Files\Git\bin\git.exe'
           $tarExe = Join-Path ([Environment]::SystemDirectory) 'tar.exe'
-          $nodeDirectory = Join-Path $env:RUNNER_TOOL_CACHE 'node\24.23.0\x64'
+          $nodeVersion = switch ($env:ImageVersion) {
+            '20261207.389.1' { '24.23.0' }
+            '20261213.394.1' { '24.24.0' }
+            default { throw 'Unverified hosted image' }
+          }
+          $nodeDirectory = Join-Path $env:RUNNER_TOOL_CACHE "node\$nodeVersion\x64"
           $nodeExe = Join-Path $nodeDirectory 'node.exe'
           $cargoExe = (Get-Command cargo.exe -CommandType Application | Select-Object -First 1).Path
           function Select-CachedNode { $env:PATH = "$nodeDirectory;$env:PATH" }
           Select-CachedNode
-          if ((node.exe --version) -cne 'v24.23.0' -or (node.exe -p 'process.arch') -cne 'x64') { throw 'Unexpected Node' }
+          if ((node.exe --version) -cne "v$nodeVersion" -or (node.exe -p 'process.arch') -cne 'x64') { throw 'Unexpected Node' }
           if ((rustc.exe --version) -cnotmatch '^rustc 1\.100\.1 ' -or (& $cargoExe --version) -cnotmatch '^cargo 1\.100\.1 ' -or (rustc.exe --print host-tuple) -cne $target) { throw 'Unexpected Rust toolchain' }
           if ((& $gitExe --version) -cnotmatch '^git version 2\.56\.1\.windows\.\d+$') { throw 'Unexpected Git' }
           & $gitExe --version
