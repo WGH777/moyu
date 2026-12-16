@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRenderer, h, nextTick, shallowRef } from "vue";
-import { useCompanion } from "../src/pet/useCompanion.ts";
+import { createRenderer, inject, h, nextTick, shallowRef } from "vue";
+import { hideLinesKey, useCompanion } from "../src/pet/useCompanion.ts";
 import { fresh, storageKey } from "../src/pet/life.ts";
 import { listen } from "../src/pet/listening.ts";
 
@@ -27,7 +27,11 @@ function mount(t) {
   const renderer=createRenderer({
     createElement:()=>({}), insert() {}, remove() {}, parentNode:()=>null, nextSibling:()=>null,
   });
-  const app=renderer.createApp({setup(){pet=useCompanion(current);return ()=>h("div");}});
+  const settings = { setup() {
+    pet.hideLines = inject(hideLinesKey);
+    return () => h("div");
+  } };
+  const app=renderer.createApp({setup(){pet=useCompanion(current);return ()=>h(settings);}});
   app.mount({});
   t.after(()=>app.unmount());
   function hidden(value){clock.hidden=value;clock.dispatchEvent(new Event("visibilitychange"));}
@@ -286,4 +290,122 @@ test("喂食升级保留升级台词，没演完被打断时不影响下一次�
   assert.equal(pet.actingFace.value,"inspectBell");
   assert.equal(pet.profile.meals,2);
   assert.equal(pet.profile.points,25);
+});
+
+test("靠近问候让位给轻抚，不影响冷却和手动表情", t => {
+  const {pet,advance} = mount(t);
+  pet.approach(true);
+  advance(1600);
+  assert.equal(pet.actingFace.value,"wink");
+  const greeting = pet.speech.value;
+  pet.stroke();
+  assert.equal(pet.actingFace.value,"snug");
+  assert.notEqual(pet.speech.value,greeting);
+  assert.equal(pet.profile.points,1);
+  advance(1000);
+  pet.approach(true);
+  advance(1600);
+  assert.equal(pet.speech.value,"");
+  pet.express("wink");
+  pet.touch();
+  assert.equal(pet.actingFace.value,"wink");
+});
+
+test("开启减少动态立即停止自主表演和问候，恢复后不从中途补演", t => {
+  const {pet,advance} = mount(t);
+  pet.approach(true);
+  advance(1600);
+  assert.ok(pet.speech.value);
+  pet.profile.quiet = true;
+  assert.equal(pet.speech.value,"");
+  assert.equal(pet.actingFace.value,"normal");
+  pet.profile.quiet = false;
+  pet.touch();
+  advance(42500);
+  assert.equal(pet.actingFace.value,"puzzled");
+  pet.profile.quiet = true;
+  assert.equal(pet.actingFace.value,"normal");
+  pet.profile.quiet = false;
+  advance(1600);
+  assert.equal(pet.actingFace.value,"normal");
+  pet.touch();
+  advance(42000);
+  assert.equal(pet.actingFace.value,"puzzled");
+});
+
+test("隐藏台词只影响本次展示，保留动作、操作提示、冷却和原存档", async t => {
+  const {pet,advance,writes} = mount(t);
+  assert.equal(pet.hideLines.value,false);
+  pet.hideLines.value=true;
+  pet.express("shy");
+  assert.equal(pet.actingFace.value,"shy");
+  assert.equal(pet.speech.value,"");
+  advance(4000);
+  pet.approach(true);
+  advance(1600);
+  assert.equal(pet.actingFace.value,"wink");
+  assert.equal(pet.speech.value,"");
+  pet.reaction.value="content";
+  pet.touch();
+  assert.equal(pet.speech.value,"");
+  pet.reaction.value="relaxed";
+  pet.resting.value=true;
+  assert.equal(pet.speech.value,"");
+  pet.say("拖动未成功，请松开鼠标后再试一次");
+  assert.match(pet.speech.value,/拖动未成功/);
+  await nextTick();
+  assert.deepEqual(writes,[]);
+  pet.feed();
+  assert.equal(pet.speech.value,"");
+  pet.feed();
+  assert.match(pet.speech.value,/秒后再喂/);
+  pet.express("smug");
+  assert.equal(pet.speech.value,"");
+  pet.hideLines.value=false;
+  assert.match(pet.speech.value,/冠军/);
+  await nextTick();
+  assert.equal(writes.length,1);
+  assert.deepEqual(Object.keys(writes[0][1]).sort(),Object.keys(fresh()).sort());
+});
+
+test("隐藏台词时仍能看到升级提示，开启减少动态不改变气泡偏好", t => {
+  const {pet}=mount(t);
+  pet.profile.points=18;
+  pet.hideLines.value=true;
+  pet.feed();
+  assert.match(pet.speech.value,/升级/);
+  pet.profile.quiet=true;
+  pet.express("puzzled");
+  assert.equal(pet.speech.value,"");
+  assert.equal(pet.actingFace.value,"puzzled");
+  assert.equal(pet.hideLines.value,true);
+});
+
+test("游泳和靠岸时的短招呼让位给轻抚，飞吻和手动表情保持", t => {
+  const {pet}=mount(t);
+  for (const text of ["你画条线，我跟着游！","游回来陪你啦！"]) {
+    pet.say(text,"wink",2200);
+    pet.touch();
+    assert.equal(pet.speech.value,"");
+    pet.stroke();
+    assert.equal(pet.actingFace.value,"snug");
+  }
+  pet.say("飞吻","kiss",4300);
+  pet.stroke();
+  assert.equal(pet.actingFace.value,"kiss");
+  pet.express("wink");
+  pet.stroke();
+  assert.equal(pet.actingFace.value,"wink");
+});
+
+test("减少动态打断无声小动作后不重排第二次，也不推迟自动入睡", t => {
+  const {pet,advance} = mount(t);
+  advance(42500);
+  assert.equal(pet.actingFace.value,"puzzled");
+  pet.profile.quiet=true;
+  pet.profile.quiet=false;
+  advance(42000);
+  assert.equal(pet.actingFace.value,"drowsy");
+  advance(7500);
+  assert.equal(pet.asleep.value,true);
 });

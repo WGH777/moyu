@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWindowDrag } from "./composables/useWindowDrag";
 import Fish from "./components/experiments/TuantuanIdlePreview.vue";
+import CaptionSwitch from "./pet/CaptionSwitch.vue";
 import Lagoon from "./pet/Lagoon.vue";
 import ListeningPanel from "./pet/ListeningPanel.vue";
 import Pearls from "./pet/Pearls.vue";
@@ -89,7 +90,7 @@ function navigate(ms: number) {
 }
 function holdForInteraction() {
   if (native) cancelWindowDrag();
-  if (swimming.value) voyage.hold();
+  if (sailing.value) voyage.hold();
 }
 function pet() {
   touch();
@@ -420,6 +421,7 @@ onBeforeUnmount(() => {
           <div class="row" v-if="!native"><b>海湾</b><button class="chip" v-for="(item,i) in shells" :key="item" :aria-pressed="profile.theme===i" @click="profile.theme=i">{{ item }}</button></div>
           <div class="row"><b>鱼色</b><button class="chip coat" v-for="(item,i) in coats" :key="item.name" :aria-pressed="profile.coat===i" @click="profile.coat=i"><i :style="{background:item.swatch}"/>{{ item.name }}</button></div>
           <div class="row"><b>大小</b><button class="chip" v-for="(item,i) in [0.8,1,1.12]" :key="item" :aria-pressed="profile.size===item" @click="profile.size=item">{{ ['小','中','大'][i] }}</button></div>
+          <CaptionSwitch />
           <div class="row"><b>减少动态</b><button class="chip" :disabled="reduced" :aria-pressed="quiet" @click="profile.quiet=!profile.quiet">{{ reduced?'跟随系统':quiet?'已开启':'已关闭' }}</button></div>
           <p>{{ native ? '鼠标轻扫抚摸，按住鱼身拖动窗口。图钉可切换置顶。' : '鼠标移过或手指轻划来抚摸。按住鱼身拖动，手机上请先长按半秒。' }}每分钟可喂食一次。{{ quiet ? '减少动态时暂停游泳和气泡特效。' : '连续轻抚三秒还有小惊喜。' }}</p>
           <p v-if="openWater">点「游泳」后，在空白水面按住滑动来带路。画一个圈，看看团团会回送什么。点「靠岸」就回到原位。</p>

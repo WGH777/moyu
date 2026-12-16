@@ -15,6 +15,7 @@ export function useSwimming(
   const replayable = ref(false);
   let previous: { dots:Point[]; loop:boolean } | undefined;
   let number = 0;
+  let lastX = "", lastY = "", lastDepth = "";
   let swim: ReturnType<typeof createSwim> | undefined;
   let pen: { id: number; origin: Point; path: ReturnType<typeof traceLoop> } | undefined;
   let trip: { trail:ReturnType<typeof makeTrail>; loop:boolean; demo:boolean } | undefined;
@@ -35,6 +36,7 @@ export function useSwimming(
     previous = swim = undefined;
     swimming.value = returning.value = replayable.value = false;
     marks.value = [];
+    lastX = lastY = lastDepth = "";
     for (const key of ["--travel-x", "--travel-y", "--depth"]) water.value?.style.removeProperty(key);
   }
   watch(enabled, allowed => { if (!allowed) reset(); }, {flush:"sync"});
@@ -159,9 +161,15 @@ export function useSwimming(
     if (!s || swim.arrived()) { reset(); return; }
     if (trip && ribbon.value) ribbon.value.style.strokeDasharray = trip.trail.fraction().toFixed(4)+" 1";
     const style = water.value?.style;
-    style?.setProperty("--travel-x", s.x.toFixed(2) + "px");
-    style?.setProperty("--travel-y", s.y.toFixed(2) + "px");
-    style?.setProperty("--depth", s.size.toFixed(4));
+    if (style) {
+      const x = s.x.toFixed(2) + "px", y = s.y.toFixed(2) + "px", depth = s.size.toFixed(4);
+      if (x !== lastX) style.setProperty("--travel-x", x);
+      if (y !== lastY) style.setProperty("--travel-y", y);
+      if (depth !== lastDepth) style.setProperty("--depth", depth);
+      lastX = x;
+      lastY = y;
+      lastDepth = depth;
+    }
     return s;
   }
   return {

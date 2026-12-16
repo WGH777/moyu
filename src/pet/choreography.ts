@@ -67,6 +67,17 @@ const glint = [0,0,1080,0,1260,1,1490,0];
 const blink = [0,0,1440,0,1550,1,1640,1,1810,0];
 const sheepish = [0,0,1530,0,2010,1,2410,.95,2830,0];
 const lookAside = [0,0,1720,0,1900,15,2250,15,2530,-6,2790,0];
+// Let the glance lead the larger movement. Shy and proud each get one
+// short gesture before settling. Only the sleepy nod repeats.
+const tuckAway = [0,0,135,0,415,1,590,1,895,0];
+const blush = [0,.18,445,1];
+const peek = [0,0,620,0,870,1,1000,1,1220,0];
+const avert = [0,0,145,-17,580,-17,855,14,1010,14,1210,0];
+const boast = [0,0,155,-.26,410,1,635,.9,1020,0];
+const flare = [0,0,200,1,375,.94,690,-.24,995,0];
+const search = [0,0,410,1,820,1,1480,-1,1830,-1,2240,0];
+const heavyLids = [0,.53,360,.49,780,.08,1100,.09,1440,.61,1850,.53,2800,.53];
+const headDip = [0,0,695,0,1060,1,1190,1,1530,-.18,1880,0,2800,0];
 const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period);
 
 function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
@@ -163,6 +174,7 @@ function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
       break;
     }
     case "puzzled":
+      p.fan = 5 * curve(ms, search);
       p.glance = curve(ms, [0, 0, 340, -12, 830, -12, 1210, 11, 1840, 11, 2330, 0]);
       p.roll += curve(ms, [0, 6, 600, 0, 1100, 0, 1620, 12, 2060, 12, 2680, 5]);
       break;
@@ -171,7 +183,18 @@ function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
       p.roll += curve(ms, nod);
       p.fan += 4 * wave(ms, 540) * Math.exp(-ms / 950);
       break;
-    case "shy": p.glance = -10 * wave(ms, 2350); p.roll += curve(ms, nod); break;
+    case "shy": {
+      const tuck = curve(ms, tuckAway);
+      const glance = curve(ms, peek);
+      p.glance = curve(ms, avert);
+      p.curl = .52 * tuck;
+      p.near -= .49 * tuck + .18 * glance;
+      p.far += .30 * glance - .44 * tuck;
+      p.blush = curve(ms, blush);
+      p.roll += 5 * glance - 4 * tuck;
+      p.lift += 15 * glance - 21 * tuck;
+      break;
+    }
     case "tears": p.bend += 5 * wave(ms, 360); p.lift -= 8 * wave(ms, 950); break;
     case "grumpy": case "startled":
       p.roll += 7 * wave(ms, 314) * Math.exp(-ms / 720);
@@ -182,12 +205,26 @@ function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
       p.gape += (1 - p.pout) * 36;
       p.lift += 21 * p.pout;
       break;
-    case "drowsy":
-      p.far = p.near = .33 + .22 * wave(ms + 420, 2220);
-      p.roll = 6 * (p.far - .6);
+    case "drowsy": {
+      const cycle = ms % 2800;
+      const dip = curve(cycle, headDip);
+      p.far = p.near = curve(cycle, heavyLids);
+      p.lift -= 28 * dip;
+      p.roll -= 5 * dip;
+      p.fan -= 5 * dip;
       break;
+    }
     case "dizzy": p.roll = 7 * wave(ms, 1060); p.lift = 28 * wave(ms + 265, 1060); break;
-    case "smug": p.roll += curve(ms, nod); break;
+    case "smug": {
+      const chin = curve(ms, boast);
+      p.fan = 9 * curve(ms, flare);
+      p.lift += 24 * chin;
+      p.roll += 4 * chin;
+      p.glance += 8 * chin;
+      p.far -= .19 * chin;
+      p.bend += 7 * chin;
+      break;
+    }
   }
 }
 

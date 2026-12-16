@@ -43,7 +43,12 @@ export function createSwim(w: Water, home: Point) {
     depth = swimDepth(w);
     edge = limits(w, depth);
     if (returning) dock();
-    else guide(target, wait);
+    else if (parked) {
+      // Resize may move the shore under a resting fish. Keep the remaining
+      // hold and the current turn, and let go of the old target.
+      constrainPosition();
+      target = { x:s.x, y:s.y };
+    } else guide(target, wait);
   }
   function guide(p: Point, stay = 3.4) {
     returning = parked = false;

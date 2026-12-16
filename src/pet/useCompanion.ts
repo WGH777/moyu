@@ -1,10 +1,12 @@
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, type ComputedRef } from "vue";
+import { provide, type InjectionKey, type Ref, computed, onBeforeUnmount, onMounted, reactive, ref, watch, type ComputedRef } from "vue";
 import { care, growth, idleAt, restore, storageKey, stories, type Face, type IdleFace, type Expression } from "./life.ts";
 import { responsePose, settlingPose } from "./listeningMotion.ts";
 import type { PerformanceCue } from "./listening";
 import type { Moment } from "./bayStories";
 import { createPlayClock } from "./interaction.ts";
 import type { Reaction } from "../components/experiments/layeredMotion";
+
+export const hideLinesKey: InjectionKey<Ref<boolean>> = Symbol("hideLines");
 
 export function useCompanion(current: ComputedRef<Window>) {
   const stored = ref(true);
@@ -20,6 +22,7 @@ export function useCompanion(current: ComputedRef<Window>) {
   const bond = computed(() => growth(profile.points));
   const auto = ref<IdleFace>("normal");
   let freshMeal = false;
+  let skipGesture = false;
   const reaction = ref<Reaction>("relaxed");
   const shown = ref<Face>("normal");
   const resting = ref(false);
@@ -27,7 +30,10 @@ export function useCompanion(current: ComputedRef<Window>) {
   const settling = ref<ReturnType<typeof settlingPose>>();
   const paused = ref(false);
   const gain = ref(0);
-  const line = ref("");
+  // A session-only display choice. System feedback remains visible.
+  const hideLines = ref(false);
+  provide(hideLinesKey, hideLines);
+  const line = ref<string | { notice: string }>("");
   const pref = matchMedia("(prefers-reduced-motion: reduce)");
   const reduced = ref(pref.matches);
   const quiet = computed(() => reduced.value || profile.quiet);
@@ -36,6 +42,8 @@ export function useCompanion(current: ComputedRef<Window>) {
   const asleep = computed(() => face.value === "sleep");
   const speech = computed(() => {
     if (settling.value) return "";
+    if (typeof line.value !== "string") return line.value.notice;
+    if (hideLines.value) return "";
     if (resting.value) return stories.sleep;
     if (line.value) return line.value;
     if (reaction.value === "content") return "嗯～就是这里！";
@@ -69,6 +77,13 @@ export function useCompanion(current: ComputedRef<Window>) {
   let nearSince: number | undefined;
   let nextHello = 0;
   let greetings = 0;
+  let greeting = false;
+  function dismissGreeting() {
+    if (!greeting) return;
+    greeting = false;
+    shown.value = "normal";
+    line.value = "";
+  }
   const greetingsText = ["来啦，给你留了个位置。", "我在练习隐身。……没练成。", "刚想去探险。嗯，再陪你一会儿。"];
   function leave() { nearSince = undefined; }
   function approach(near: boolean) {
@@ -105,11 +120,13 @@ export function useCompanion(current: ComputedRef<Window>) {
       oscillator.start();
       oscillator.stop(t + .22);
       lastNote = performance.now();
-    } catch { profile.sound = false; line.value = "当前设备无法播放音效"; ends = clock.now() + 2500; }
+    } catch { profile.sound = false; line.value = { notice: "当前设备无法播放音效" }; ends = clock.now() + 2500; }
   }
   function touch() {
+    dismissGreeting();
     leave();
     freshMeal = false;
+    skipGesture = false;
     lastInput = clock.now();
     settling.value = undefined;
     auto.value = "normal";
@@ -118,12 +135,20 @@ export function useCompanion(current: ComputedRef<Window>) {
   function say(text: string, pose: Face = "normal", duration = 2550) {
     touch();
     shown.value = pose;
-    line.value = text;
+    // Unposed lines report window errors. A wink accompanying a greeting
+    // or navigation can yield to a stroke, unlike a chosen expression.
+    greeting = pose === "wink";
+    line.value = text && pose === "normal" ? { notice:text } : text;
     ends = clock.now() + duration;
   }
   function express(pose: Expression) {
     say(stories[pose], pose, 3600);
+    greeting = false;
     chime(570);
+  }
+  function notify(text: string, pose: Face) {
+    say("", pose);
+    line.value = { notice: text };
   }
   function reward(kind: "pet" | "meal" | "play") {
     const previous = bond.value.level;
@@ -136,14 +161,14 @@ export function useCompanion(current: ComputedRef<Window>) {
       }
       gain.value = result.earned;
       gainEnd = clock.now() + 1450;
-      if (bond.value.level !== previous) say("亲密度升级啦！ Lv." + bond.value.level, "star");
+      if (bond.value.level !== previous) notify("亲密度升级啦！ Lv." + bond.value.level, "star");
     }
     return result;
   }
   function feed() {
     if (listening.value || paused.value) return;
     const { wait, earned } = reward("meal");
-    if (wait) { say("我吃饱啦，" + wait + " 秒后再喂吧", "smug"); return; }
+    if (wait) { notify("我吃饱啦，" + wait + " 秒后再喂吧", "smug"); return; }
     if (bond.value.progress >= earned) say("咔嚓！小鱼粮真香～", "star");
     chime(760);
     // Arm only after the meal / level-up line has reset the idle clock.
@@ -174,10 +199,10 @@ export function useCompanion(current: ComputedRef<Window>) {
       if (settling.value) return;
     }
     if (now >= mealEnd) meal.value = false;
-    if (now >= ends) { shown.value = "normal"; line.value = ""; }
+    if (now >= ends) { greeting = false; shown.value = "normal"; line.value = ""; }
     if (now >= gainEnd) gain.value = 0;
     greet(now);
-    if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput, moment.value, freshMeal);
+    if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput, moment.value, freshMeal, skipGesture);
     else auto.value = "normal";
   }
   function visibility() {
@@ -197,7 +222,10 @@ export function useCompanion(current: ComputedRef<Window>) {
     if (!enabled) return;
     leave();
     freshMeal = false;
-    if (auto.value === "inspectBell") touch();
+    dismissGreeting();
+    // Cancelling a scene must not restart its countdown or postpone sleep.
+    if (auto.value !== "normal") skipGesture = true;
+    auto.value = "normal";
   }, { flush: "sync" });
   function preference() { reduced.value = pref.matches; }
   function attach(target: Window) {

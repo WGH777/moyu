@@ -35,11 +35,11 @@ const idleGestures: Record<Moment, readonly [Face, Face]> = {
   pet: ["wink", "snug"],
   circle: ["wink", "shy"],
 };
-export function idleAt(ms: number, last: Moment = "shell", freshMeal = false): IdleFace {
+export function idleAt(ms: number, last: Moment = "shell", freshMeal = false, skipGesture = false): IdleFace {
   if (ms >= 92000) return "sleep";
   if (ms >= 89600) return "yawn";
   if (ms >= 81000) return "drowsy";
-  if (ms < 42000 || ms >= 45000) return "normal";
+  if (skipGesture || ms < 42000 || ms >= 45000) return "normal";
   if (freshMeal && last === "meal") return "inspectBell";
   const gesture = idleGestures[last];
   return gesture[ms < (gesture[0] === "wink" ? 43100 : 43800) ? 0 : 1];

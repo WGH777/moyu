@@ -3,7 +3,7 @@ import type { ActingFace, Pose } from "./choreography.ts";
 
 export function createNaturalBlink() {
   let age = Infinity;
-  const scripted = (face: ActingFace) => face === "wink" || face === "inspectBell";
+  const scripted = (face: ActingFace) => face === "wink" || face === "inspectBell" || face === "shy";
   function request(face: ActingFace) {
     if (!scripted(face)) age = 0;
   }

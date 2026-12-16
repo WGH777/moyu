@@ -63,8 +63,8 @@ test("单眼示意时自然眨眼不盖住另一只眼", () => {
   }
 });
 
-test("眨单眼和找铃铛不补眨，已经开始闭合的眼睛平滑睁开", () => {
-  for (const face of ["wink", "inspectBell"]) {
+test("眨单眼、害羞偷看和找铃铛不补眨，已经开始闭合的眼睛平滑睁开", () => {
+  for (const face of ["wink", "shy", "inspectBell"]) {
     const blink = createNaturalBlink();
     blink.request(face);
     assert.equal(blink.step("normal", 200), 1);
@@ -177,5 +177,47 @@ test("铃铛演出随时可以平滑改为轻抚，停表与减少动态时不�
     const still=track.step("inspectBell",1300,true).pose;
     assert.equal(still.glint,0);
     assert.equal(still.peer,0);
+  }
+});
+
+test("害羞先避开视线、收鳍，再偷偷睁眼，得意则抬头张鳍后收势", () => {
+  for (const hz of [30, 60, 120, 144]) {
+    const shy = createPerformance(), proud = createPerformance();
+    const away = play(shy, "shy", 200, hz);
+    const tuck = play(shy, "shy", 350, hz);
+    const peek = play(shy, "shy", 500, hz);
+    assert.ok(away.glance < -8 && away.curl < .15);
+    assert.ok(tuck.curl > .36 && tuck.near < .32 && tuck.lift < -26);
+    assert.ok(peek.far > .84 && peek.near < .65 && peek.glance > 6 && peek.blush > .8);
+    const fan = play(proud, "smug", 320, hz);
+    const lift = play(proud, "smug", 280, hz);
+    const settle = play(proud, "smug", 950, hz);
+    assert.ok(fan.fan > 6 && lift.lift > 40 && lift.lift > fan.lift);
+    assert.ok(lift.bend > 26 && lift.far < lift.near && lift.blush < .1);
+    assert.ok(settle.lift < 30 && Math.abs(settle.fan) < 1);
+  }
+});
+
+test("疑惑时眼神先换向再歪头，犯困时眼皮先沉再点头，打断时不跳姿势", () => {
+  for (const hz of [30, 60, 120, 144]) {
+    const fish = createPerformance();
+    const left = play(fish, "puzzled", 600, hz);
+    const glance = play(fish, "puzzled", 600, hz);
+    const right = play(fish, "puzzled", 570, hz);
+    assert.ok(left.glance < -8 && left.fan > 3);
+    assert.ok(glance.glance > 5 && glance.roll < 0);
+    assert.ok(right.roll > 2 && right.fan < -2);
+    const droop = play(fish, "drowsy", 850, hz);
+    const dip = play(fish, "drowsy", 360, hz);
+    const recover = play(fish, "drowsy", 620, hz);
+    assert.ok(droop.near < .2 && dip.lift < droop.lift - 12 && dip.fan < -3);
+    assert.ok(recover.near > .43 && recover.lift > -16);
+    assert.deepEqual(fish.step("snug", 0).pose, recover);
+    assert.ok(play(fish, "snug", 450, hz).near < .02);
+  }
+  for (const face of ["shy","smug","puzzled","drowsy"]) {
+    const fish = createPerformance();
+    const still = {...fish.step(face, 0, true).pose};
+    assert.deepEqual(fish.step(face, 1200, true).pose, still);
   }
 });

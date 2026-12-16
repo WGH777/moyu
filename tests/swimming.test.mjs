@@ -362,3 +362,64 @@ test("巡游中发现铃铛时沿原方向滑停，表演结束后恢复，画�
   v.step(1300,false);
   assert.equal(v.sailing.value,false);
 });
+
+test("抚摸中尺寸重算保留朝向和远近，缩窄后停在边界，不朝旧位置滑走", () => {
+  const swim = createSwim(desk,origin);
+  swim.guide({x:425,y:0});
+  const turn = {...swim.step(180)};
+  swim.hold();
+  swim.resize({...desk,width:desk.width-10},origin);
+  const still = {...swim.step(150)};
+  for (const key of ["x","y","turn","size"]) assert.equal(still[key],turn[key],key);
+  swim.resize(phone,origin);
+  const edge = {...swim.step(0)};
+  assert.ok(edge.x <= limits(phone,edge.size).x);
+  for(let i=0; i<100; i++) {
+    const s=swim.step(16);
+    assert.equal(s.x,edge.x);
+    assert.equal(s.y,edge.y);
+  }
+});
+
+test("鱼身停住时不重复写海湾坐标，松手、靠岸和再次出发仍正确更新", () => {
+  const {v,style} = rig();
+  let writes=0;
+  const write=style.set.bind(style);
+  style.set=(key,value)=>{ writes++;return write(key,value); };
+  v.toggle();
+  v.step(800,false);
+  v.hold();
+  const start=writes;
+  for(let i=0;i<600;i++) v.step(1000/60,true);
+  assert.equal(writes,start);
+  v.hold({x:20,y:32});
+  v.step(16,true);
+  assert.equal(style.get("--travel-x"),"20.00px");
+  assert.equal(writes,start+2);
+  v.toggle();
+  v.step(1500,false);
+  assert.equal(style.size,0);
+  v.toggle();
+  v.step(0,false);
+  assert.equal(style.size,3);
+});
+
+test("靠岸中被接住时原地停留，再次靠岸能回到原位", () => {
+  const {v,style,gifts} = rig();
+  v.toggle();
+  v.step(900,false);
+  v.toggle();
+  assert.ok(v.sailing.value && !v.swimming.value);
+  const midway = {...v.step(70,false)};
+  v.hold();
+  assert.ok(v.swimming.value);
+  for (let i=0; i<10; i++) {
+    const held = v.step(16,false);
+    for (const k of ["x","y","turn","pitch","size"]) assert.equal(held[k],midway[k]);
+  }
+  v.toggle();
+  v.step(1400,false);
+  assert.equal(v.sailing.value,false);
+  assert.equal(style.size,0);
+  assert.equal(gifts(),0);
+});
