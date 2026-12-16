@@ -65,3 +65,15 @@ test("快扫离开鱼身后仍完成短促摆尾，按键取消则立即结束�
   rig.release();
   assert.equal(rig.step(1496, 16).mood, "relaxed");
 });
+
+test("桌宠用有效移动判断唤醒，单次落点、按下释放和原地停留都不算抚摸",()=>{
+  const rig=createLayeredMotion();
+  assert.equal(rig.move(120,130,10),undefined);
+  rig.release();
+  assert.equal(rig.move(120,130,120),undefined);
+  assert.equal(rig.move(120,130,190),undefined);
+  assert.equal(rig.move(123,130,205),true);
+  rig.release();
+  assert.equal(rig.move(190,135,240),undefined);
+  assert.equal(rig.step(241,16).mood,"curious");
+});

@@ -15,7 +15,7 @@ import { inside } from "../../pet/life";
 
 const props = withDefaults(defineProps<{
   coat?: number;
-  rhythmic?: boolean;
+  desktop?: boolean;
   navigate?: (ms: number) => SwimPose | undefined;
   screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
 }>(), { coat:0, face: "normal", name: "团团" });
@@ -331,12 +331,16 @@ function move(event: PointerEvent) {
   if (!paintedAt(point)) { leave(); notice(event, point); return; }
   const { u, v } = point;
   lastGaze = performance.now();
-  emit("touch");
+  // A single cursor placement before/after a Windows drag is not a
+  // stroke. Wait for real motion, including when animation is disabled.
+  if (!props.desktop) emit("touch");
   if (!running.value) {
     const sample = quietSample;
     quietSample = { x:event.clientX, y:event.clientY, at:lastGaze };
-    if (sample && lastGaze - sample.at < 220 && lastGaze - lastReward > 5100
+    if (sample && lastGaze - sample.at < 220
       && Math.hypot(event.clientX - sample.x, event.clientY - sample.y) >= 1) {
+      if (props.desktop) emit("touch");
+      if (lastGaze - lastReward <= 5100) return;
       emit("stroke");
       lastReward = lastGaze;
     }
@@ -345,7 +349,10 @@ function move(event: PointerEvent) {
   if (demo) release();
   const at = event.timeStamp + (host.performance.timeOrigin - performance.timeOrigin);
   if (motion.move(26 + u * 228, 27 + v * 196, at)) {
-    if (props.rhythmic && tickle.sample(u, v, at)) emit("tickle");
+    if (props.desktop) {
+      emit("touch");
+      if (tickle.sample(u, v, at)) emit("tickle");
+    }
     if (contact.sample(at)) emit("delight");
   }
   schedule();

@@ -108,6 +108,7 @@ function holdForInteraction() {
   if (sailing.value) voyage.hold();
 }
 function pet() {
+  if (native) resetRhythm();
   touch();
   holdForInteraction();
 }
@@ -387,7 +388,7 @@ onBeforeUnmount(() => {
         @pointerdown="press" @pointermove.capture="move" @pointercancel="endGesture" @pointerup="lift" @lostpointercapture="endGesture">
         <div class="drift">
           <Fish ref="fish" :screen="popup" companion :coat="profile.coat" :name="profile.name" :face="actingFace" :quiet="quiet" :frozen="paused" :eating="meal"
-            :navigate="sailing ? navigate : undefined" @delight="cuddleKiss" :rhythmic="native && !playing && !menu && !listening" @tickle="tickle"
+            :navigate="sailing ? navigate : undefined" @delight="cuddleKiss" :desktop="native" @tickle="!playing && !menu && tickle()"
             @reaction="reaction = $event" @approach="nearFish" @stroke="stroke" @touch="pet" @unavailable="maskError=true">
             <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
           </Fish>
