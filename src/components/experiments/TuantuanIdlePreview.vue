@@ -4,7 +4,7 @@ import { createLayeredMotion, type Reaction } from "./layeredMotion";
 import original from "../../assets/fish/tuantuan-cropped.png";
 
 import { paintCoat } from "../../pet/coats";
-import { createCuddle } from "../../pet/interaction";
+import { artworkPoint, createCuddle } from "../../pet/interaction";
 import { swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
 import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
 import { createPerformance, joints, type ActingFace } from "../../pet/choreography";
@@ -35,6 +35,7 @@ const bellLight = ref<SVGSVGElement>();
 const faceLayer = ref<InstanceType<typeof FaceLayer>>();
 const ready = ref(false);
 const artwork = ref<HTMLElement>();
+const rightEdge = ref<HTMLElement>();
 const reference = ref(false);
 // The source crop ends halfway through the fan. Follow the painted rays at
 // that edge instead of exposing its straight cut when the fish turns.
@@ -259,18 +260,23 @@ function release() {
   if (mood.value !== "relaxed") schedule();
 }
 
+function locate(event: Pick<PointerEvent, "clientX" | "clientY">) {
+  if (!artwork.value || !rightEdge.value) return;
+  return artworkPoint(event, artwork.value.getBoundingClientRect(), rightEdge.value.getBoundingClientRect());
+}
 function hit(event: Pick<PointerEvent, "clientX" | "clientY">) {
-  if (!artwork.value || !mask) return;
-  const box = artwork.value.getBoundingClientRect();
-  const u = (event.clientX - box.left) / box.width;
-  const v = (event.clientY - box.top) / box.height;
-  if (reference.value || assembly.value) return inside(mask, u, v) ? {u,v} : undefined;
+  const local = locate(event);
+  return local && paintedAt(local) ? local : undefined;
+}
+function paintedAt({ u, v }: { u: number; v: number }) {
+  if (!mask) return false;
+  if (reference.value || assembly.value) return inside(mask, u, v);
   // Reuse the artwork mask and clips in their local spaces. A tail that
   // has swung to the other side can be touched at its visible position.
   const raw = {x:u * 1311, y:v * 1128};
   const point = trunk ? unproject(raw, [540,625], trunk) : raw;
   const ctx = tiles.get("torso")?.getContext("2d");
-  if (!point || !ctx) return;
+  if (!point || !ctx) return false;
   const imageMask = mask;
   const covers = (part: Part, transform?: PartTransform) => {
     const p = transform ? unproject(point, part.pivot, transform) : point;
@@ -280,9 +286,9 @@ function hit(event: Pick<PointerEvent, "clientX" | "clientY">) {
       && ctx.isPointInPath(paths.get(part.name)!, p.x, y);
   };
   for (const part of hitParts) {
-    if (covers(part, trunk ? transforms.get(part.name) : undefined)) return {u,v};
+    if (covers(part, trunk ? transforms.get(part.name) : undefined)) return true;
   }
-  if (secondTransform && covers(tail, secondTransform)) return {u,v};
+  return !!secondTransform && covers(tail, secondTransform);
 }
 function beginStroke(clientX: number, clientY: number, at: number) {
   const point = hit({clientX, clientY});
@@ -291,12 +297,13 @@ function beginStroke(clientX: number, clientY: number, at: number) {
   if (running.value) motion.move(26 + point.u * 228, 27 + point.v * 196, time);
   else quietSample = { x:clientX, y:clientY, at:time };
 }
-function notice(event: PointerEvent) {
+function notice(event: PointerEvent, local?: ReturnType<typeof locate>) {
   if (event.pointerType !== "mouse" || event.buttons || !artwork.value
     || !running.value || sleeping.value || demo || props.face !== "normal") return;
-  const box = artwork.value.getBoundingClientRect();
-  const dx = (event.clientX - box.left) / box.width - .5;
-  const dy = (event.clientY - box.top) / box.height - .5;
+  const point = local ?? locate(event);
+  if (!point) return;
+  const dx = point.u - .5;
+  const dy = point.v - .5;
   const distance = Math.hypot(dx, dy);
   if (props.companion) emit("approach", distance < .6);
   const focus = Math.max(0, Math.min(1, 2 - distance));
@@ -310,8 +317,9 @@ function move(event: PointerEvent) {
   if (!event.isPrimary) return;
   const touch = (event.pointerType === "touch" || event.pointerType === "pen") && !!event.buttons;
   if (!touch && (event.buttons || event.pointerType !== "mouse")) return release();
-  const point = hit(event);
-  if (!point) { leave(); notice(event); return; }
+  const point = locate(event);
+  if (!point) return leave();
+  if (!paintedAt(point)) { leave(); notice(event, point); return; }
   const { u, v } = point;
   lastGaze = performance.now();
   emit("touch");
@@ -433,6 +441,7 @@ onBeforeUnmount(() => {
           </svg>
           <slot />
         </div>
+        <span ref="rightEdge" class="right-edge" aria-hidden="true"></span>
       </div>
     </div>
     <div v-if="!companion" class="controls" data-no-window-drag>
@@ -474,6 +483,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .hidden { visibility: hidden; }
+.right-edge { position: absolute; inset: 0 0 0 auto; width: 0; pointer-events: none; }
 .rig { transform-origin: calc(540 / 1311 * 100%) calc(625 / 1128 * 100%); }
 .bell-light { position:absolute; left:24.26%; top:84.75%; width:8.54%; opacity:0; pointer-events:none; }
 .rig > canvas { position: absolute; }

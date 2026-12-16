@@ -4,16 +4,22 @@
 <title>团团 · 转身回归检查</title>
 <style>
   body { margin:20px; background:#f4fafb; color:#15334b; font:15px/1.6 system-ui }
-  nav { display:flex; gap:20px }
+  nav { display:flex; flex-wrap:wrap; gap:20px }
   a { color:#066873 }
   #grid { display:grid; grid-template-columns:repeat(auto-fit,250px); max-width:1000px }
   section { text-align:center; background:#d6fff1; padding:8px 0 }
   section:nth-child(even) { background:#15334b; color:white }
   article { position:relative; margin:14px auto; width:212px; aspect-ratio:1311/1128; pointer-events:none }
+  #grid.tilt { grid-template-columns:repeat(auto-fit,500px) }
+  .tilt article { width:430px }
+  #grid.compact { grid-template-columns:repeat(auto-fit,250px) }
+  .compact article { width:222.3px }
   output { display:block; margin:14px 0; font-weight:600 }
 </style>
 <nav aria-label="检查动作">
   <a href="?mode=still">固定角度</a><a href="?mode=right">向右转</a><a href="?mode=left">向左转</a>
+  <a href="?mode=drift">海湾漂浮 · 触碰边界</a>
+  <a href="?mode=compact">小窗尺寸 · 触碰边界</a>
 </nav>
 <output>正在装配原画…</output>
 <div id="grid"></div>

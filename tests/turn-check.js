@@ -5,6 +5,11 @@ import Fish from "../src/components/experiments/TuantuanIdlePreview.vue";
 import { createSwim } from "../src/pet/swimming.ts";
 
 const mode = new URLSearchParams(location.search).get("mode");
+const drift = mode === "drift" || mode === "compact";
+// The two extremes of the bay's 7.7 s drift animation. At 340 × 390,
+// the compact window uses min(57vh,66vw) = 222.3 CSS pixels.
+const tilt = i => i % 2 ? 1.5 : -1;
+if (drift) document.querySelector("#grid").classList.add(mode === "compact" ? "compact" : "tilt");
 const left = mode === "left";
 const fixed = mode !== "right" && !left;
 const samples = fixed ? [0,.15,.25,.35,.4,.45,.5,.55,.65,.75,.85,1]
@@ -58,6 +63,15 @@ function measure(el, actor) {
   const w = bitmap.width = Math.round(rect.width);
   const h = bitmap.height = Math.round(rect.height);
   const ctx = bitmap.getContext("2d", {willReadFrequently:true});
+  if (drift) {
+    // Composite in screen space, including the rotation *outside* the rig.
+    // The bounding rectangle already includes the translation.
+    const style = getComputedStyle(el.querySelector("article"));
+    const m = new DOMMatrix(style.transform);
+    ctx.translate(rect.width / 2, rect.height / 2);
+    ctx.transform(m.a,m.b,m.c,m.d,0,0);
+    ctx.translate(-parseFloat(style.width) / 2, -parseFloat(style.height) / 2);
+  }
   place(ctx, rig);
   const layers = [...rig.querySelectorAll(":scope > canvas")];
   // Both versions end with dorsal, two pectorals, torso and face.
@@ -137,8 +151,9 @@ createApp({
       requestAnimationFrame(report);
     });
     return () => samples.map((t,i) => h("section",{key:i},[
-      fixed ? Math.round(100*t)+"%" : t+" ms",
-      h("article", [h(Fish, {companion:true,ref:el=>actors[i]=el,screen:hosts.value[i],navigate:drivers[i]})]),
+      fixed ? Math.round(100*t)+"%" + (drift ? " · "+tilt(i)+"°" : "") : t+" ms",
+      h("article", {style:drift ? {transform:"rotate("+tilt(i)+"deg)"} : undefined},
+        [h(Fish, {companion:true,ref:el=>actors[i]=el,screen:hosts.value[i],navigate:drivers[i]})]),
     ]));
   },
 }).mount("#grid");

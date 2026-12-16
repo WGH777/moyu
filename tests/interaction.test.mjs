@@ -1,10 +1,43 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { gesture, isTap, createPlayClock } from "../src/pet/interaction.ts";
+import { artworkPoint, gesture, isTap, createPlayClock } from "../src/pet/interaction.ts";
 import { angleTrail, finMargin } from "../src/pet/finMotion.ts";
 import { createLayeredMotion } from "../src/components/experiments/layeredMotion.ts";
 import { createPerformance } from "../src/pet/choreography.ts";
 import { care, fresh } from "../src/pet/life.ts";
+
+test("海湾漂浮、游动缩放和横跨屏幕原点时，触碰仍落在原画同一点", () => {
+  function bounds(points) {
+    const xs = points.map(p => p.clientX), ys = points.map(p => p.clientY);
+    const left = Math.min(...xs), top = Math.min(...ys);
+    return {left,top,width:Math.max(...xs)-left,height:Math.max(...ys)-top};
+  }
+  for (const w of [134,212,280,430]) for (const scale of [.59,.65,1,1.12]) {
+    for (const angle of [-1,0,.2,1.5]) {
+      const rad = angle*Math.PI/180;
+      function screen(u,v) {
+        const x = (u-.5)*w*scale, y = (v-.5)*w*scale*1128/1311;
+        return { clientX:-31.25 + x*Math.cos(rad) - y*Math.sin(rad),
+          clientY:97.75 + x*Math.sin(rad) + y*Math.cos(rad) };
+      }
+      const edge = [screen(1,0),screen(1,1)];
+      const box = bounds([...edge,screen(0,0),screen(0,1)]);
+      for (const [u,v] of [[0,0],[1,1],[.5,.5],[.96,.78],[.02,.71],[-.25,1.17]]) {
+        const p = artworkPoint(screen(u,v),box,bounds(edge));
+        assert.ok(Math.abs(p.u-u)<1e-10 && Math.abs(p.v-v)<1e-10);
+      }
+    }
+  }
+});
+
+test("无尺寸或未装配好的鱼身没有触碰坐标", () => {
+  const empty = {left:0,top:0,width:0,height:0};
+  const box = {...empty,width:212,height:182};
+  const pointer = {clientX:120,clientY:90};
+  assert.equal(artworkPoint(pointer,empty,empty),undefined);
+  assert.equal(artworkPoint(pointer,box,{...empty,left:212}),undefined);
+  assert.equal(artworkPoint(pointer,box,{...empty,left:106,height:182}),undefined);
+});
 
 test("长按中的轻微抖动不算抚摸，边界为半秒和 6 像素", () => {
   assert.equal(gesture("pending", false, 6, 240), "pending");
