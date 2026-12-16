@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { createPerformance, joints } from "../src/pet/choreography.ts";
+import { createDrawClock, createPerformance, joints } from "../src/pet/choreography.ts";
 import { createLayeredMotion } from "../src/components/experiments/layeredMotion.ts";
 import { createNaturalBlink } from "../src/pet/closedFace.ts";
 import { expressions, blinkAt } from "../src/pet/life.ts";
@@ -98,6 +98,93 @@ test("手动入睡先垂眼再打哈欠，自动哈欠后不重复，唤醒途�
   assert.ok(play(track,"snug",500).near < .01);
   play(track,"yawn",2450);
   assert.ok(play(track,"sleep",800).gape < 1);
+});
+
+test("犯困、哈欠和小憩沿用各自的眼睑节奏，已经合到一半的眨眼仍能完成", () => {
+  for (const face of ["drowsy","yawn","sleep"]) {
+    const blink = createNaturalBlink();
+    blink.request(face);
+    assert.equal(blink.step(face,200),1);
+    blink.request("normal");
+    blink.step("normal",80);
+    assert.equal(blink.step(face,120),1);
+    blink.request("normal");
+    assert.equal(blink.step("normal",147.5),.5);
+    assert.equal(blink.step(face,52.5),0);
+    assert.equal(blink.step(face,150),1);
+    blink.request("normal");
+    assert.equal(blink.step("normal",200),0);
+  }
+});
+
+test("打哈欠时合眼张小圆口，与大笑区分，犯困到入睡的鳍尾节奏不会突然加快", () => {
+  for (const hz of [30,60,120,144]) {
+    const track = createPerformance();
+    const laugh = play(createPerformance(),"joy",1000,hz);
+    play(track,"drowsy",8600,hz);
+    let before = track.step("drowsy",0).phase;
+    for (let i=1; i<=4*hz; i++) {
+      const {pose,phase} = track.step(i<=2.4*hz ? "yawn" : "sleep",1000/hz);
+      assert.ok(phase > before && (phase-before)*hz/1000 <= .611);
+      if (i===hz) {
+        assert.ok(pose.far<.01 && pose.near<.01 && pose.arch>0 && laugh.arch<0);
+        assert.ok(pose.gape>3*pose.width && pose.bend<0 && laugh.bend>0);
+      }
+      if (i===2*hz) assert.ok(pose.fan<2 && pose.gape<60);
+      before = phase;
+    }
+    const manual = play(createPerformance(),"sleep",950,hz);
+    const still = createPerformance().step("yawn",0,true).pose;
+    for (const p of [manual,still]) assert.ok(p.arch>0 && p.bend<0 && p.gape>3*p.width);
+    const awake = track.step("normal",100);
+    assert.ok(awake.pose.near>.65 && awake.pose.gape>40);
+  }
+});
+
+test("仅熟睡稳定后降低绘制频率，呼吸不变慢，唤醒后的第一帧即响应", () => {
+  for (const hz of [20,30,60,90,120,144,165]) {
+    const clock = createDrawClock(), track = createPerformance();
+    const interval = 1000/hz;
+    let asleep = false, samples = 0, previous;
+    for (let i=0; i<=hz*14; i++) {
+      const dt = clock.step(i*interval,asleep);
+      if (!asleep) assert.notEqual(dt,undefined);
+      if (dt===undefined) continue;
+      const {pose,phase} = track.step("sleep",dt);
+      asleep = pose.slow===1;
+      if (i<=hz*4) continue;
+      if (previous) assert.ok(Math.abs((phase-previous) - .35*dt) < 1e-8);
+      assert.equal(pose.near,0);
+      assert.equal(pose.gape,0);
+      previous = phase;
+      samples++;
+    }
+    assert.ok(asleep);
+    assert.equal(samples,Math.min(30,hz)*10);
+    for (let i=1;i<=hz;i++) {
+      const dt = clock.step(14000+i*interval,false);
+      assert.ok(dt>0);
+      const {pose} = track.step("normal",dt);
+      assert.ok(pose.near>0);
+    }
+  }
+});
+
+test("熟睡时不补画错过的帧，隐藏、暂停或换窗口后清除上个时钟", () => {
+  const clock = createDrawClock();
+  assert.equal(clock.step(100,true),0);
+  assert.equal(clock.step(116,true),undefined);
+  assert.equal(clock.step(120,false),20);
+  assert.equal(clock.step(130,true),undefined);
+  assert.equal(clock.step(197,true),77);
+  assert.equal(clock.step(200,true),undefined);
+  clock.reset();
+  assert.equal(clock.step(90200,true),0);
+  assert.equal(clock.step(90208,true),undefined);
+  assert.equal(clock.step(90216,false),16);
+  clock.reset();
+  assert.equal(clock.step(0,false),0);
+  assert.equal(clock.step(7,false),7);
 });
 
 test("左右胸鳍错峰，连续抚摸十秒后松手，摆尾随惯性回到待机节奏", () => {

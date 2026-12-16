@@ -363,6 +363,70 @@ test("巡游中发现铃铛时沿原方向滑停，表演结束后恢复，画�
   assert.equal(v.sailing.value,false);
 });
 
+test("巡游犯困时顺势滑停，胸鳍短暂张开，哈欠结束前不再冲刺", () => {
+  for (const hz of [30,60,90,120,144]) {
+    const fish = createSwim(desk,origin);
+    const start = {...fish.step(1050)};
+    let last = start, speed = Infinity, brake = 0;
+    const dt = 1000/hz;
+    for (let i=1; i<=hz*11; i++) {
+      const s = {...fish.step(dt,"doze")};
+      const distance = Math.hypot(s.x-last.x,s.y-last.y);
+      if (i===1) assert.ok(s.x>last.x && s.y<last.y && distance > dt*.05);
+      assert.ok(distance <= speed + 1e-8);
+      assert.ok(s.drive <= last.drive && s.beat > last.beat);
+      if (i>hz*2) assert.ok(distance < 1e-6 && s.turn < .001 && s.brake<.001);
+      brake = Math.max(brake,s.brake);
+      last = s;
+      speed = distance;
+    }
+    assert.ok(brake>.15);
+    const end = fish.position();
+    const asleep = fish.step(500,"rest");
+    assert.deepEqual(fish.position(),end);
+    assert.ok(asleep.drive<.001 && Math.abs(asleep.pitch)<.001);
+  }
+});
+
+test("犯困时轻抚马上停在手边，重新带路和靠岸都能接管", () => {
+  const {v,draw,capture,input,gifts,style}=rig();
+  v.toggle();
+  v.step(1000,false);
+  const start = {...v.step(45,"doze")};
+  v.hold();
+  const held = v.step(100,true);
+  for (const key of ["x","y","size","turn","pitch"]) assert.equal(held[key],start[key]);
+  draw();
+  v.step(120,"doze");
+  assert.equal(capture(),2);
+  v.finish(input(circle()[0],"pointerup"));
+  for (let i=0;i<7;i++) v.step(1000,"doze");
+  assert.equal(gifts(),1);
+  assert.equal(v.route.value,"");
+  v.toggle();
+  v.step(1500,"doze");
+  assert.ok(!v.sailing.value && style.size===0);
+});
+
+test("犯困途中暂停、改变海湾大小和重新起游都不跳回旧航线", () => {
+  const fish = createSwim(desk,origin);
+  fish.step(800);
+  const start = {...fish.step(150,"doze")};
+  assert.deepEqual(fish.step(0,"doze"),start);
+  fish.resize({...desk,width:desk.width-60},origin);
+  for(let i=0;i<10;i++) fish.step(1000,"doze");
+  const rest = fish.position();
+  assert.ok(rest.x>start.x && rest.y<start.y);
+  fish.step(1000,"rest");
+  for (let i=0;i<4;i++) fish.step(1000);
+  assert.deepEqual(fish.position(),rest);
+  const travel = ms => {
+    const p = fish.step(ms);
+    return Math.hypot(p.x-rest.x,p.y-rest.y);
+  };
+  assert.ok(travel(80)<1 && travel(700)>1);
+});
+
 test("抚摸中尺寸重算保留朝向和远近，缩窄后停在边界，不朝旧位置滑走", () => {
   const swim = createSwim(desk,origin);
   swim.guide({x:425,y:0});

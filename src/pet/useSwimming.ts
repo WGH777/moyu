@@ -139,6 +139,7 @@ export function useSwimming(
   }
   function step(ms: number, held: SwimHold) {
     if (!swim) return;
+    if (held === "doze" && (pen || trip)) held = false;
     const duration = ms > 1500 ? 50 : Math.max(0,ms);
     const count = trip && !held ? Math.max(1, Math.ceil(duration/16)) : 1;
     const dt = duration/count;

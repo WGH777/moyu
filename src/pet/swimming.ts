@@ -2,8 +2,9 @@ import { holdMs } from "./life.ts";
 
 export type Point = { x: number; y: number };
 export type Water = { width: number; height: number; centreY: number; fish: number };
-// A hand (true) holds the pose too. Resting only stops travel and zoom.
-export type SwimHold = boolean | "rest";
+// A hand (true) holds the pose too. Rest stops travel immediately, while
+// dozing lets the current stroke coast to a stop before the fish sleeps.
+export type SwimHold = boolean | "rest" | "doze";
 export type SwimPose = {
   drive: number; beat: number; turn: number; pitch: number; gazeX: number; gazeY: number;
   brake: number; bank: number;
@@ -89,6 +90,7 @@ export function createSwim(w: Water, home: Point) {
     parked = true;
   }
   function integrate(dt: number, held: SwimHold, tracing: boolean) {
+    const dozing = held === "doze";
     if (!held) wait -= dt;
     const drift = !returning && !held && wait <= 0;
     const approach = (v: number, end: number, rate: number) => end + (v - end) * Math.exp(-rate * dt);
@@ -131,19 +133,21 @@ export function createSwim(w: Water, home: Point) {
     // sample, then ease back into the resting pose over the first 200 ms.
     // Fins, eyes and breathing remain live throughout the contact.
     const sinceTouch = restSeconds - wait - dt * .5;
-    const settle = parked && held !== "rest" ? clamp((sinceTouch - holdMs / 1000) / .2, 0, 1) : 1;
+    const settle = parked && held !== "rest" && !dozing ? clamp((sinceTouch - holdMs / 1000) / .2, 0, 1) : 1;
     if (!held && settle) s.size = approach(s.size, returning ? 1 : depth, (returning ? 5 : 7) * settle);
     constrainPosition();
 
     const span = Math.max(w.fish * s.size, 1);
     const speed = Math.hypot(vx, vy);
     const effort = Math.tanh(speed / span * 1.35);
-    const drive = drift ? effort * .1 + push * (.48 + effort * .38) : effort;
+    // Coasting consumes the last push. Let both fins brake without
+    // starting another tail stroke as the eyelids get heavy.
+    const drive = dozing ? 0 : drift ? effort * .1 + push * (.48 + effort * .38) : effort;
     s.drive = approach(s.drive, drive, drive > s.drive ? 13 : 5);
     s.beat += dt * (5 + s.drive * 7);
     // Passive gliding needs little fin braking. A short stop at a drawn
     // target calls for both pectorals to flare, then tuck back in.
-    const brake = drift || held || !dt ? 0 : clamp((previousSpeed - speed) / (span * dt * 5), 0, 1);
+    const brake = drift || (held && !dozing) || !dt ? 0 : clamp((previousSpeed - speed) / (span * dt * 5), 0, 1);
     s.brake = approach(s.brake, brake, brake > s.brake ? 11 : 6);
     if (!returning) {
       if (parked || (!drift && Math.hypot(dx, dy) < 2)) side = 0;
@@ -161,7 +165,8 @@ export function createSwim(w: Water, home: Point) {
   }
   function step(ms: number, held: SwimHold = false, following = false, tracing = false) {
     if (returning) held = false;
-    if (held) hold();
+    if (held === "doze") coastToRest();
+    else if (held) hold();
     if (following && !held) wait = 3.4;
     const seconds = ms > 1500 ? .05 : Math.max(0, ms) / 1000;
     const count = Math.max(1, Math.ceil(seconds * 120));

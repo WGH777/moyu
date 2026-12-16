@@ -35,7 +35,7 @@ const poses: Record<ActingFace, Partial<Pose>> = {
   star: { star: 1, lift: 20, fan: 4, width: 51, gape: 89, bend: 22 },
   smug: { far: .58, near: .69, width: 44, gape: 0, bend: 24, roll: 6, lift: 26, glance: 8 },
   startled: { far: 1.09, near: 1.09, brow: 1, width: 57, gape: 51, bend: -19, roll: -4, lift: 39, fan: 6 },
-  yawn: { far: 0, near: 0, arch: -1, width: 58, gape: 152, bend: 0, roll: 5, fan: 5, lift: 26 },
+  yawn: { far: 0, near: 0, width: 44, gape: 152, bend: -64, roll: 5, fan: 5, lift: 26, slow: .75 },
   sleep: { far: 0, near: 0, width: 34, gape: 0, bend: 16, roll: -4, lift: -28, slow: 1, fan: -2 },
 };
 
@@ -147,11 +147,17 @@ function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
       else if (ms < 1130) Object.assign(p, neutral, poses.yawn);
       else p.slow = .75;
       break;
-    case "yawn":
-      p.gape *= curve(ms, yawn);
-      p.width = 32 + p.gape * .17;
-      p.lift = p.gape * .24;
+    case "yawn": {
+      // Keep sleepy lids and round the mouth on the inhale. Release the
+      // fins with the jaw instead of carrying a grin into sleep.
+      const inhale = curve(ms, yawn);
+      p.gape *= inhale;
+      p.width = 28 + 16 * inhale;
+      p.bend = 12 - 76 * inhale;
+      p.fan *= inhale;
+      p.lift *= inhale;
       break;
+    }
     case "snug":
       if (ms < 130) { p.far = p.near = .76; p.lift = -7; }
       else {
@@ -226,6 +232,25 @@ function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
       break;
     }
   }
+}
+
+// Keep the same animation callback for instant wake-up. Only a fully
+// settled sleeper can skip work, and the next pose gets all elapsed time.
+export function createDrawClock() {
+  const interval = 1000 / 30;
+  let last: number | undefined;
+  let due = 0;
+  function step(now: number, settledSleep: boolean) {
+    if (settledSleep && now + .25 < due) return;
+    const dt = last === undefined ? 0 : Math.max(0, now - last);
+    // Follow the ideal cadence on uneven refresh rates. After a stall,
+    // start from now instead of trying to paint missed frames.
+    due = (settledSleep && last !== undefined && now - due < interval ? due : now) + interval;
+    last = now;
+    return dt;
+  }
+  function reset() { last = undefined; due = 0; }
+  return { step, reset };
 }
 
 export function createPerformance() {

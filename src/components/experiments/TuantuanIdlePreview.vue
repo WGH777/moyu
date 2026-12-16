@@ -7,7 +7,7 @@ import { paintCoat } from "../../pet/coats";
 import { artworkPoint, createCuddle } from "../../pet/interaction";
 import { swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
 import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
-import { createPerformance, joints, type ActingFace } from "../../pet/choreography";
+import { createDrawClock, createPerformance, joints, type ActingFace } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
 import { createNaturalBlink } from "../../pet/closedFace";
 import { inside } from "../../pet/life";
@@ -111,7 +111,8 @@ const mood = ref<Reaction>("relaxed");
 const labels = { relaxed: "放松", curious: "好奇", content: "享受抚摸", surprised: "吓了一跳" };
 let motion = createLayeredMotion();
 let frame = 0;
-let lastFrame = 0;
+const drawClock = createDrawClock();
+let settledSleep = false;
 let performanceTrack = createPerformance();
 let calmTime = 0;
 let lastReward = -Infinity;
@@ -163,7 +164,8 @@ function planBlink() {
 function tick(now: number) {
   frame = 0;
   if (!running.value) return;
-  const dt = lastFrame ? Math.max(0, now - lastFrame) : 0;
+  const dt = drawClock.step(now, sleeping.value && settledSleep && !demo);
+  if (dt === undefined) return schedule();
   if (now - lastGaze > 1800 && !demo) motion.leave();
   if (demo) {
     const elapsed = Math.max(0, now - demo.start);
@@ -184,7 +186,6 @@ function tick(now: number) {
     emit("stroke");
   }
   paint(pose, dt, naturalBlink.step(visibleFace.value, dt));
-  lastFrame = now;
   schedule();
 }
 
@@ -195,6 +196,8 @@ function tileTransform(tile: HTMLCanvasElement, t: PartTransform) {
 function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number, still = false) {
   const face = visibleFace.value;
   const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating);
+  // The sleep spring snaps to 1 only after the yawn and settling motion.
+  settledSleep = face === "sleep" && pose.slow === 1 && input.settled && !still;
   const bones = joints(pose, phase, input);
   const reset = still || assembly.value;
   if (bellLight.value) {
@@ -350,7 +353,8 @@ function preview(fast: boolean) {
 function stop() {
   contact.end();
   host.cancelAnimationFrame(frame);
-  frame = lastFrame = 0;
+  frame = 0;
+  drawClock.reset();
   host.clearTimeout(blinkTimer);
   if (props.quiet || reduced.value || assembly.value) naturalBlink.reset();
   demo = undefined;

@@ -85,8 +85,10 @@ function replay() {
   say(replayable.value ? "这条路，我还记得！" : "看好啦，猜猜我在画什么？", "wink", 1750);
 }
 function navigate(ms: number) {
-  const rest = asleep.value || menu.value || meal.value;
-  return voyage.step(ms, start ? true : rest ? "rest" : false);
+  if (start) return voyage.step(ms, true);
+  if (asleep.value || menu.value || meal.value) return voyage.step(ms, "rest");
+  const dozing = face.value === "drowsy" || face.value === "yawn";
+  return voyage.step(ms, dozing ? "doze" : false);
 }
 function holdForInteraction() {
   if (native) cancelWindowDrag();
