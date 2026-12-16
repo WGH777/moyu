@@ -96,6 +96,7 @@ fn apply(hwnd: HWND, r: &CssRegion) -> Result<(), String> {
         }
         return Err(error);
     }
+    #[cfg(debug_assertions)]
     eprintln!(
         "窗口区域已应用: HWND={hwnd:?}, rect=({left},{top},{right},{bottom}), CSS scale={scale}"
     );
@@ -126,11 +127,7 @@ fn update(window: &WebviewWindow, region: Option<CssRegion>) -> Result<(), Strin
     result
 }
 
-#[tauri::command]
-pub async fn set_test_window_region(
-    window: WebviewWindow,
-    region: Option<CssRegion>,
-) -> Result<(), String> {
+async fn schedule(window: WebviewWindow, region: Option<CssRegion>) -> Result<(), String> {
     let (sender, receiver) = std::sync::mpsc::channel();
     let target = window.clone();
     window
@@ -145,4 +142,35 @@ pub async fn set_test_window_region(
     })
     .await
     .map_err(|e| format!("等待区域操作失败: {e}"))?
+}
+
+// Only accept a central area large enough to reach the pet, or a request
+// to restore the full window. The caller cannot supply a native handle.
+#[tauri::command]
+pub async fn set_pet_window_region(
+    window: WebviewWindow,
+    region: Option<CssRegion>,
+) -> Result<(), String> {
+    if let Some(r) = &region {
+        if r.left > r.viewport_width * 0.45
+            || r.right < r.viewport_width * 0.55
+            || r.top > r.viewport_height * 0.45
+            || r.bottom < r.viewport_height * 0.55
+            || r.right - r.left < r.viewport_width * 0.4
+            || r.bottom - r.top < r.viewport_height * 0.35
+        {
+            schedule(window, None).await?;
+            return Err("桌宠区域未覆盖窗口中心".into());
+        }
+    }
+    schedule(window, region).await
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn set_test_window_region(
+    window: WebviewWindow,
+    region: Option<CssRegion>,
+) -> Result<(), String> {
+    schedule(window, region).await
 }

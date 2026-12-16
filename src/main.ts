@@ -1,4 +1,8 @@
 import { createApp } from "vue";
-import App from "./App.vue";
 
-createApp(App).mount("#app");
+async function start() {
+  const lab = import.meta.env.DEV && new URLSearchParams(location.search).has("lab");
+  const page = lab ? await import("./Lab.vue") : await import("./App.vue");
+  createApp(page.default).mount("#app");
+}
+void start();

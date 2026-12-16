@@ -1,136 +1,537 @@
 <script setup lang="ts">
-import { ref, type CSSProperties } from "vue";
-import bodyBase from "../../assets/experiments/tuantuan-fin/body-base.png";
-import leftFin from "../../assets/experiments/tuantuan-fin/left-pectoral-fin.png";
-import rightFin from "../../assets/experiments/tuantuan-idle/right-pectoral-fin.png";
-import tailFan from "../../assets/experiments/tuantuan-idle/tail-fan.png";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { createLayeredMotion, type Reaction } from "./layeredMotion";
+import original from "../../assets/fish/tuantuan-cropped.png";
 
-type Part = {
-  id: "body" | "left-fin" | "right-fin" | "tail";
-  src: string;
-  sourceWidth: number;
-  sourceHeight: number;
-  x: number;
-  y: number;
-  scale: number;
-  z: number;
-  pivot: [number, number];
-  baseRotation: number;
-  seconds: number;
-  degrees: number;
-};
+import { paintCoat } from "../../pet/coats";
+import { artworkPoint, createCuddle } from "../../pet/interaction";
+import { createTickle } from "../../pet/rhythm";
+import { swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
+import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
+import { createDrawClock, createPerformance, joints, type ActingFace } from "../../pet/choreography";
+import FaceLayer from "../../pet/FaceLayer.vue";
+import { createNaturalBlink } from "../../pet/closedFace";
+import { inside } from "../../pet/life";
 
-// P1-05D-01: provisional assembly on a 280 x 280 CSS design canvas.
-// Every position, scale, layer order and pivot below is UNVERIFIED artwork fitting.
-// These concept parts do not reproduce the official painting pixel for pixel.
-// No reference overlay or joint mask is used; root seams remain visible for review.
-const parts: Part[] = [
-  { id: "tail", src: tailFan, sourceWidth: 321, sourceHeight: 430, x: 154, y: 55, scale: 0.32, z: 1, pivot: [20, 50], baseRotation: 0, seconds: 5.7, degrees: 3 },
-  { id: "body", src: bodyBase, sourceWidth: 454, sourceHeight: 374, x: 46, y: 66, scale: 0.36, z: 2, pivot: [50, 55], baseRotation: 0, seconds: 4.8, degrees: 0 },
-  { id: "left-fin", src: leftFin, sourceWidth: 138, sourceHeight: 100, x: 29, y: 166, scale: 0.36, z: 3, pivot: [90, 14], baseRotation: 0, seconds: 2.6, degrees: 4 },
-  { id: "right-fin", src: rightFin, sourceWidth: 144, sourceHeight: 98, x: 160, y: 173, scale: 0.36, z: 4, pivot: [10, 14], baseRotation: 0, seconds: 3.2, degrees: -4 },
-];
+const props = withDefaults(defineProps<{
+  coat?: number;
+  desktop?: boolean;
+  navigate?: (ms: number) => SwimPose | undefined;
+  screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
+}>(), { coat:0, face: "normal", name: "团团" });
+const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; approach: [near: boolean]; delight: []; tickle: []; unavailable: [] }>();
+const sleeping = computed(() => props.face === "sleep");
+const visibleFace = computed(() => {
+  if (props.face !== "normal") return props.face;
+  if (mood.value === "surprised") return "startled";
+  if (mood.value === "content") return "snug";
+  return "normal";
+});
 
-const playing = ref(false);
-
-function partStyle(part: Part): CSSProperties {
+// All clip paths, anchors and the comparison image share the original artwork's
+// coordinate system. Only the fin roots overlap, so they stay covered when turning.
+const body = ref<HTMLElement>();
+const secondTail = ref<HTMLCanvasElement>();
+const tailCopy = createTailCopy();
+let secondTransform: PartTransform | undefined;
+const bellLight = ref<SVGSVGElement>();
+const faceLayer = ref<InstanceType<typeof FaceLayer>>();
+const ready = ref(false);
+const artwork = ref<HTMLElement>();
+const rightEdge = ref<HTMLElement>();
+const reference = ref(false);
+// The source crop ends halfway through the fan. Follow the painted rays at
+// that edge instead of exposing its straight cut when the fish turns.
+const tail = { name: "tail", pivot: [962,720], box: [830,230,481,898],
+  path: "M909 545 Q984 575 1028 400 L1078 240 H1276 V369 C1304 409 1300 477 1267 524 C1300 553 1303 624 1265 677 C1302 713 1306 806 1238 850 L1270 950 V1128 H918 L906 954 L894 926 L896 912 L836 891 Z" } as const;
+const parts = [
+  tail,
+  { name: "dorsal", pivot: [824,407], box: [490,0,570,610],
+    path: "M546 0 H1052 L1035 370 Q989 545 920 603 L497 319 Z" },
+  // Keep the painted shoulder behind the cheek. The uncovered edge otherwise
+  // opens a gap where the pectoral fins fold in during a long embrace.
+  { name: "left", pivot: [204,850], box: [0,690,242,327],
+    path: "M0 694 L185 703 Q221 734 235 828 L241 995 L175 1009 H0 Z" },
+  { name: "right", pivot: [645,935], box: [590,754,320,374],
+    path: "M606 913 Q689 780 823 766 Q852 878 899 949 L897 1128 H625 L593 1050 Q590 981 606 913 Z" },
+  { name: "torso", pivot: [540,625], box: [0,0,1020,1128],
+    path: "M0 0 H558 L581 275 C752 286 892 421 947 564 C988 663 970 746 932 824 Q917 888 876 930 Q814 839 658 909 L618 921 Q614 1005 642 1057 L650 1128 H166 L175 973 Q229 931 222 849 Q118 796 97 710 H0 Z" },
+] as const;
+type Part = typeof parts[number];
+// Most touches land on the face or torso. Test front to back so those
+// events need no per-fin inverse transforms.
+const hitParts = [...parts].reverse();
+const contact = createCuddle();
+const tickle = createTickle();
+const paths = new Map(parts.map(p => [p.name, new Path2D(p.path)]));
+const transforms = new Map<Part["name"], PartTransform>();
+let trunk: PartTransform | undefined;
+const tiles = new Map<Part["name"], HTMLCanvasElement>();
+const fins = new Map<Part["name"], ReturnType<typeof flexibleFin>>();
+function position(part: Part) {
+  const [x,top,w,height] = part.box;
+  const y = top - finMargin[part.name];
+  const h = height + 2 * finMargin[part.name];
   return {
-    left: `${part.x / 280 * 100}%`,
-    top: `${part.y / 280 * 100}%`,
-    width: `${part.sourceWidth * part.scale / 280 * 100}%`,
-    height: `${part.sourceHeight * part.scale / 280 * 100}%`,
-    zIndex: part.z,
-    transform: `rotate(${part.baseRotation}deg)`,
-    transformOrigin: `${part.pivot[0]}% ${part.pivot[1]}%`,
-    "--part-origin": `${part.pivot[0]}% ${part.pivot[1]}%`,
-    "--cycle": `${part.seconds}s`,
-    "--swing": `${part.degrees}deg`,
+    left: x / 1311 * 100 + "%", top: y / 1128 * 100 + "%",
+    width: w / 1311 * 100 + "%", height: h / 1128 * 100 + "%",
+    transformOrigin: (part.pivot[0] - x) / w * 100 + "% " + (part.pivot[1] - y) / h * 100 + "%",
   };
 }
+
+// Preserve the original anchors and leave transparent space for flexible tips.
+function assemble(img: HTMLImageElement) {
+  const painted = paintCoat(img,props.coat);
+  for (const part of parts) {
+    const [x, y] = part.box;
+    const ctx = tiles.get(part.name)?.getContext("2d");
+    if (!ctx) throw new Error("无法装配鱼鳍");
+    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    ctx.save();
+    const margin = finMargin[part.name];
+    ctx.translate(-x, margin - y);
+    ctx.clip(paths.get(part.name)!);
+    ctx.drawImage(painted, 0, 0);
+    ctx.restore();
+    if (part.name === "tail" && secondTransform && secondTail.value) tailCopy.paint(secondTail.value, ctx.canvas, true);
+    if (margin) fins.set(part.name, flexibleFin(ctx, part.pivot[0] - x, part.name === "left" ? -1 : 1, margin));
+  }
+  if (painted !== img && painted instanceof HTMLCanvasElement) painted.width = painted.height = 0;
+  if (ready.value) return;
+  if (!faceLayer.value) throw new Error("无法装配面部");
+  faceLayer.value.init(img);
+  ready.value = true;
+  syncPlayback();
+}
+
+const playing = ref(true);
+const assembly = ref(false);
+const reduced = ref(false);
+let host: Window = window;
+const hidden = ref(document.hidden);
+const running = computed(() => playing.value && !assembly.value && !reference.value && !reduced.value && !props.quiet && !props.frozen && !hidden.value);
+const mood = ref<Reaction>("relaxed");
+const labels = { relaxed: "放松", curious: "好奇", content: "享受抚摸", surprised: "吓了一跳" };
+let motion = createLayeredMotion();
+let frame = 0;
+const drawClock = createDrawClock();
+let settledSleep = false;
+let performanceTrack = createPerformance();
+let calmTime = 0;
+let lastReward = -Infinity;
+const naturalBlink = createNaturalBlink();
+let blinkTimer = 0;
+let lastGaze = -Infinity;
+let quietSample: { x: number; y: number; at: number } | undefined;
+let demo: { fast: boolean; start: number } | undefined;
+let media: MediaQueryList | undefined;
+let mask: ImageData | undefined;
+const maskWidth = 328;
+const maskHeight = 282;
+
+function loadMask(img: HTMLImageElement | undefined) {
+  if (!img || ready.value) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = maskWidth;
+  canvas.height = maskHeight;
+  try {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return emit("unavailable");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    mask = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    assemble(img);
+  } catch (error) {
+    emit("unavailable");
+    console.error("无法载入团团图层", error);
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
+function schedule() {
+  if (!frame && ready.value && running.value) {
+    frame = host.requestAnimationFrame(t => tick(t + host.performance.timeOrigin - performance.timeOrigin));
+  }
+}
+
+function planBlink() {
+  host.clearTimeout(blinkTimer);
+  if (!props.companion || !running.value || sleeping.value) return;
+  blinkTimer = host.setTimeout(() => {
+    naturalBlink.request(visibleFace.value);
+    schedule();
+    planBlink();
+  }, 2800 + Math.random() * 3700);
+}
+
+function tick(now: number) {
+  frame = 0;
+  if (!running.value) return;
+  const dt = drawClock.step(now, sleeping.value && settledSleep && !demo);
+  if (dt === undefined) return schedule();
+  if (now - lastGaze > 1800 && !demo) motion.leave();
+  if (demo) {
+    const elapsed = Math.max(0, now - demo.start);
+    if (demo.fast && elapsed < 420) {
+      // End the sweep at a fixed sample time, even when rendering is delayed.
+      const t = Math.min(elapsed, 90);
+      motion.move(74 + t * 1.25, 132, demo.start + t);
+    } else if (!demo.fast && elapsed < 2000) motion.move(128 - 48 * Math.cos(elapsed / 260), 132, now);
+    else {
+      demo = undefined;
+      motion.release();
+    }
+  }
+  const pose = motion.step(now, dt);
+  mood.value = pose.mood;
+  if (!demo && pose.mood === "content" && now - lastReward > 5100) {
+    lastReward = now;
+    emit("stroke");
+  }
+  paint(pose, dt, naturalBlink.step(visibleFace.value, dt));
+  schedule();
+}
+
+function tileTransform(tile: HTMLCanvasElement, t: PartTransform) {
+  tile.style.transform = `translate(${100 * t.x / tile.width}%,${100 * t.y / tile.height}%) rotate(${t.rotate}deg) scale(${t.sx},${t.sy})`;
+}
+
+function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number, still = false) {
+  const face = visibleFace.value;
+  const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating);
+  // The sleep spring snaps to 1 only after the yawn and settling motion.
+  settledSleep = face === "sleep" && pose.slow === 1 && input.settled && !still;
+  const bones = joints(pose, phase, input);
+  const reset = still || assembly.value;
+  if (bellLight.value) {
+    // Draw over the painted highlight at (318,956), inside the moving rig.
+    // The pose clock handles pause, hiding and interruption for the light.
+    const light = reset ? 0 : pose.glint;
+    bellLight.value.style.opacity = String(light);
+    bellLight.value.style.transform = `translate(-50%,-50%) rotate(${light * 18}deg) scale(${light})`;
+  }
+  const swim = !reset && props.navigate?.(dt);
+  const turn = swim ? swim.turn : 0;
+  if (swim) {
+    swimJoints(bones, swim);
+    input.lookX += 3.4 * swim.gazeX;
+    input.lookY += 2.6 * swim.gazeY;
+    if (Math.abs(swim.gazeX) + Math.abs(swim.gazeY) > .005) input.settled = false;
+  }
+  trunk = !reset ? { x:245 * turn, y:-bones.lift, rotate:bones.roll,
+    sx:1 - bones.stretch * .5, sy:1 + bones.stretch } : undefined;
+  if (body.value) body.value.style.transform = reset ? "" :
+    `translate(${24500 * turn / 1311}%,${-100 * bones.lift / 1128}%) rotate(${bones.roll}deg) scale(${1 - bones.stretch * .5},${1 + bones.stretch})`;
+  for (const [name, tile] of tiles) {
+    if (name === "torso") continue;
+    const angle = bones[name];
+    const dirty = fins.get(name)?.draw(angle, clock, reset);
+    let transform: PartTransform;
+    if (name === "tail") {
+      const { primary, secondary } = tailProjection(turn, angle);
+      transform = primary;
+      secondTransform = undefined;
+      if (secondary && secondTail.value && tailCopy.paint(secondTail.value, tile, !!dirty)) {
+        secondTransform = secondary;
+        tileTransform(secondTail.value, secondary);
+      } else tailCopy.hide(!swim);
+    } else {
+      const stretch = angle * .003;
+      const bank = name === "dorsal" ? turn : 0;
+      transform = { x:-245 * bank, y:102 * bank, rotate:angle, sx:1 + stretch, sy:1 - stretch * .55 };
+    }
+    if (!reset) transforms.set(name, transform);
+    if (reset) tile.style.transform = "";
+    else tileTransform(tile, transform);
+  }
+  calmTime = face === "normal" && input.settled && input.mood === "relaxed" && blink === 1
+    ? calmTime + Math.min(dt, 50) : 0;
+  faceLayer.value?.draw(pose, input, blink, clock, calmTime > 1250);
+}
+
+function endContact() {
+  contact.end();
+  tickle.end();
+  quietSample = undefined;
+}
+
+function leave() {
+  endContact();
+  if (demo) return;
+  motion.leave();
+  if (mood.value !== "relaxed") schedule();
+}
+
+function release() {
+  endContact();
+  demo = undefined;
+  motion.release();
+  if (mood.value !== "relaxed") schedule();
+}
+
+function locate(event: Pick<PointerEvent, "clientX" | "clientY">) {
+  if (!artwork.value || !rightEdge.value) return;
+  return artworkPoint(event, artwork.value.getBoundingClientRect(), rightEdge.value.getBoundingClientRect());
+}
+function hit(event: Pick<PointerEvent, "clientX" | "clientY">) {
+  const local = locate(event);
+  return local && paintedAt(local) ? local : undefined;
+}
+function paintedAt({ u, v }: { u: number; v: number }) {
+  if (!mask) return false;
+  if (reference.value || assembly.value) return inside(mask, u, v);
+  // Reuse the artwork mask and clips in their local spaces. A tail that
+  // has swung to the other side can be touched at its visible position.
+  const raw = {x:u * 1311, y:v * 1128};
+  const point = trunk ? unproject(raw, [540,625], trunk) : raw;
+  const ctx = tiles.get("torso")?.getContext("2d");
+  if (!point || !ctx) return false;
+  const imageMask = mask;
+  const covers = (part: Part, transform?: PartTransform) => {
+    const p = transform ? unproject(point, part.pivot, transform) : point;
+    if (!p) return false;
+    const y = p.y - (fins.get(part.name)?.offsetAt(p.x - part.box[0]) ?? 0);
+    return inside(imageMask, p.x / 1311, y / 1128)
+      && ctx.isPointInPath(paths.get(part.name)!, p.x, y);
+  };
+  for (const part of hitParts) {
+    if (covers(part, trunk ? transforms.get(part.name) : undefined)) return true;
+  }
+  return !!secondTransform && covers(tail, secondTransform);
+}
+function beginStroke(clientX: number, clientY: number, at: number) {
+  const point = hit({clientX, clientY});
+  if (!point) return;
+  const time = at + (host.performance.timeOrigin - performance.timeOrigin);
+  if (running.value) motion.move(26 + point.u * 228, 27 + point.v * 196, time);
+  else quietSample = { x:clientX, y:clientY, at:time };
+}
+function notice(event: PointerEvent, local?: ReturnType<typeof locate>) {
+  if (event.pointerType !== "mouse" || event.buttons || !artwork.value
+    || !running.value || sleeping.value || demo || props.face !== "normal") return;
+  const point = local ?? locate(event);
+  if (!point) return;
+  const dx = point.u - .5;
+  const dy = point.v - .5;
+  const distance = Math.hypot(dx, dy);
+  if (props.companion) emit("approach", distance < .6);
+  const focus = Math.max(0, Math.min(1, 2 - distance));
+  lastGaze = performance.now();
+  motion.glance(2 * dx * focus, 2 * dy * focus);
+}
+defineExpose({ hit, preview, release, beginStroke, notice });
+
+function move(event: PointerEvent) {
+  if (!artwork.value || !mask || props.frozen || hidden.value || assembly.value || reference.value || !playing.value) return;
+  if (!event.isPrimary) return;
+  const touch = (event.pointerType === "touch" || event.pointerType === "pen") && !!event.buttons;
+  if (!touch && (event.buttons || event.pointerType !== "mouse")) return release();
+  const point = locate(event);
+  if (!point) return leave();
+  if (!paintedAt(point)) { leave(); notice(event, point); return; }
+  const { u, v } = point;
+  lastGaze = performance.now();
+  // A single cursor placement before/after a Windows drag is not a
+  // stroke. Wait for real motion, including when animation is disabled.
+  if (!props.desktop) emit("touch");
+  if (!running.value) {
+    const sample = quietSample;
+    quietSample = { x:event.clientX, y:event.clientY, at:lastGaze };
+    if (sample && lastGaze - sample.at < 220
+      && Math.hypot(event.clientX - sample.x, event.clientY - sample.y) >= 1) {
+      if (props.desktop) emit("touch");
+      if (lastGaze - lastReward <= 5100) return;
+      emit("stroke");
+      lastReward = lastGaze;
+    }
+    return;
+  }
+  if (demo) release();
+  const at = event.timeStamp + (host.performance.timeOrigin - performance.timeOrigin);
+  if (motion.move(26 + u * 228, 27 + v * 196, at)) {
+    if (props.desktop) {
+      emit("touch");
+      if (tickle.sample(u, v, at)) emit("tickle");
+    }
+    if (contact.sample(at)) emit("delight");
+  }
+  schedule();
+}
+
+function preview(fast: boolean) {
+  if (!running.value) return;
+  release();
+  const start = performance.now();
+  motion.move(fast ? 74 : 80, 132, start);
+  demo = { fast, start };
+  schedule();
+}
+
+function stop() {
+  endContact();
+  host.cancelAnimationFrame(frame);
+  frame = 0;
+  drawClock.reset();
+  host.clearTimeout(blinkTimer);
+  if (props.quiet || reduced.value || assembly.value) naturalBlink.reset();
+  demo = undefined;
+  motion.release();
+}
+
+function syncVisibility() { hidden.value = host.document.hidden; }
+function listen() {
+  host.document.addEventListener("visibilitychange", syncVisibility);
+  host.addEventListener("blur", release);
+}
+function detach() {
+  host.document?.removeEventListener("visibilitychange", syncVisibility);
+  host.removeEventListener("blur", release);
+}
+watch(() => props.screen, target => {
+  stop();
+  detach();
+  host = target ?? window;
+  listen();
+  syncVisibility();
+  planBlink();
+  schedule();
+});
+function syncPreference() { reduced.value = media?.matches ?? false; }
+
+watch(mood, value => emit("reaction", value));
+function syncPlayback() {
+  if (running.value) {
+    planBlink();
+    schedule();
+    return;
+  }
+  stop();
+  if (props.quiet || reduced.value || assembly.value) {
+    motion = createLayeredMotion();
+    mood.value = "relaxed";
+    performanceTrack = createPerformance();
+    calmTime = 0;
+    paint(motion.step(performance.now(), 0), 0, 1, true);
+  }
+}
+watch([running, sleeping, assembly, reduced, () => props.quiet], () => {
+  if (sleeping.value) release();
+  syncPlayback();
+});
+watch(visibleFace, () => {
+  if (props.quiet || reduced.value) syncPlayback();
+});
+
+const source = ref<HTMLImageElement>();
+watch(() => props.coat, () => {
+  if (source.value && ready.value) assemble(source.value);
+});
+onMounted(() => {
+  media = window.matchMedia("(prefers-reduced-motion: reduce)");
+  syncPreference();
+  if (source.value?.naturalWidth) loadMask(source.value);
+  media.addEventListener("change", syncPreference);
+  listen();
+});
+
+onBeforeUnmount(() => {
+  stop();
+  media?.removeEventListener("change", syncPreference);
+  detach();
+});
 </script>
 
 <template>
-  <div class="idle-preview" :style="{ '--idle-play-state': playing ? 'running' : 'paused' }">
-    <div class="idle-stage" role="img" aria-label="分层待机实验：独立身体、左右胸鳍与尾巴，装配未经美术验收">
-      <div v-for="part in parts" :key="part.id" class="part" :class="part.id" :style="partStyle(part)">
-        <img class="motion" :src="part.src" alt="" :draggable="false" />
+  <div class="idle-preview" :class="{ companion }">
+    <div class="idle-stage" role="img" :aria-label="companion ? name : reference ? '团团原画' : '团团分层互动预览'"
+      @pointermove="move" @pointerleave="event => event.isPrimary && leave()"
+      @pointerdown="event => event.isPrimary && release()" @pointerup="event => event.isPrimary && release()"
+      @pointercancel="event => event.isPrimary && release()">
+      <div ref="artwork" class="artwork">
+        <img ref="source" :src="original" :class="{ hidden: ready && !reference }" :draggable="false" alt="" @load="loadMask(source)" @error="emit('unavailable')" />
+        <div ref="body" class="rig" :class="{ moving: running }" v-show="ready && !reference" aria-hidden="true">
+          <canvas ref="secondTail" class="other-lobe" width="0" height="0" :style="position(tail)" />
+          <canvas v-for="part in parts" :key="part.name"
+            :ref="el => { if (el) tiles.set(part.name, el as HTMLCanvasElement); }"
+            :width="part.box[2]" :height="part.box[3] + 2 * finMargin[part.name]" :style="position(part)" />
+          <FaceLayer ref="faceLayer" v-show="!assembly" />
+          <svg v-if="visibleFace === 'inspectBell'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
+            <path fill="#fffdd7" stroke="#ffed89" stroke-width="3" d="M0 -53 Q4 -5 45 0 Q4 5 0 53 Q-4 5 -45 0 Q-4 -5 0 -53Z"/>
+            <circle r="10" fill="white"/>
+          </svg>
+          <slot />
+        </div>
+        <span ref="rightEdge" class="right-edge" aria-hidden="true"></span>
       </div>
     </div>
-    <p class="assembly-note">近似素材 · 所有配准参数未验收<br />鳍根接缝、尾柄遮挡待美术修整</p>
-    <button class="play-toggle" type="button" :aria-pressed="playing" @click="playing = !playing">
-      {{ playing ? "暂停（保留姿态）" : "播放待机" }}
-    </button>
+    <div v-if="!companion" class="controls" data-no-window-drag>
+      <span>{{ reference ? "正式原画" : assembly ? "静态装配" : reduced ? "已减少动态" : !playing ? "已暂停" : labels[mood] }}</span>
+      <div>
+        <button type="button" :disabled="!running" @click="preview(false)">试轻抚</button>
+        <button type="button" :disabled="!running" @click="preview(true)">试快扫</button>
+        <button type="button" :disabled="reduced || assembly || reference" :aria-pressed="playing" @click="playing = !playing">
+          {{ playing ? "暂停" : "继续" }}
+        </button>
+        <button type="button" :disabled="reference" :aria-pressed="assembly" @click="assembly = !assembly">
+          {{ assembly ? "返回互动" : "静态装配" }}
+        </button>
+        <button type="button" :aria-pressed="reference" @click="reference = !reference">
+          {{ reference ? "返回分层" : "原画对照" }}
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.idle-preview {
-  position: relative;
-  width: 100%;
-  height: 100%;
+.idle-preview { position: relative; width: 100%; height: 100%; }
+.idle-stage { position: absolute; inset: 0; }
+.artwork {
+  position: absolute;
+  left: calc(26 / 280 * 100%);
+  top: calc(27 / 280 * 100%);
+  width: calc(228 / 280 * 100%);
+  aspect-ratio: 1311 / 1128;
+  touch-action: none;
 }
-
-.idle-stage {
+.artwork img, .rig {
   position: absolute;
   inset: 0;
-  pointer-events: none;
-}
-
-.part {
-  position: absolute;
-}
-
-.motion {
-  display: block;
   width: 100%;
   height: 100%;
   user-select: none;
-  transform-origin: var(--part-origin);
-  animation: idle-sway var(--cycle) ease-in-out infinite;
-  /* Pausing freezes the CSS timeline; resuming never resets the pose.
-     v-if unmount removes the animations. No JS frame loop or timer is used. */
-  animation-play-state: var(--idle-play-state);
-}
-
-.body .motion {
-  animation-name: idle-breathe;
-}
-
-.assembly-note {
-  position: absolute;
-  bottom: 29px;
-  width: 100%;
-  margin: 0;
-  color: #ffffff;
-  font: 10px/1.5 "Microsoft YaHei", sans-serif;
-  text-align: center;
-  text-shadow: 0 1px 2px #000000;
   pointer-events: none;
 }
+.hidden { visibility: hidden; }
+.right-edge { position: absolute; inset: 0 0 0 auto; width: 0; pointer-events: none; }
+.rig { transform-origin: calc(540 / 1311 * 100%) calc(625 / 1128 * 100%); }
+.bell-light { position:absolute; left:24.26%; top:84.75%; width:8.54%; opacity:0; pointer-events:none; }
+.rig > canvas { position: absolute; }
+.other-lobe { display: none; }
+.rig.moving, .rig.moving > canvas:nth-child(-n+5) { will-change: transform; }
+.companion .artwork { inset: 0; width: 100%; }
 
-.play-toggle {
+.controls {
   position: absolute;
-  bottom: 3px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 100%;
-  padding: 2px 6px;
-  border: 1px solid #84634b;
-  border-radius: 4px;
-  background: #fff8ed;
-  color: #513621;
+  inset: auto 0 4px;
+  text-align: center;
+  color: #633a26;
   font: 11px/1.5 "Microsoft YaHei", sans-serif;
+}
+.controls span, .controls button {
+  display: inline-block;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: #fff8ed;
+}
+.controls button {
+  margin: 3px 1px 0;
+  padding-inline: 4px;
+  color: inherit;
+  font: inherit;
+  border: 1px solid #84634b;
   cursor: pointer;
 }
-
-@keyframes idle-sway {
-  0%, 50%, 100% { transform: rotate(0deg); }
-  25% { transform: rotate(var(--swing)); }
-  75% { transform: rotate(calc(-1 * var(--swing))); }
-}
-
-@keyframes idle-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.008, 1.012); }
-}
+.controls button:disabled { opacity: 0.65; cursor: default; }
+.controls button:hover:enabled { background: #ffe4bb; }
 </style>
