@@ -7,9 +7,9 @@ export type Stroke = ReturnType<ReturnType<typeof createLayeredMotion>["step"]>;
 // Artwork units. Positive bend lifts both mouth corners. The two lids can lead
 // independently. Only the changing features need to be specified for each pose.
 const neutral = {
-  far: 1, near: 1, arch: 1, brow: 0, glance: 0, blush: 0, peer: 0, glint: 0,
+  far: 1, near: 1, arch: 1, brow: 0, glance: 0, glanceY: 0, blush: 0, peer: 0, glint: 0,
   width: 35, gape: 76, bend: 14, pout: 0, star: 0, tears: 0, spiral: 0,
-  roll: 0, lift: 0, shift: 0, fan: 0, slow: 0, squash: 0, curl: 0,
+  roll: 0, lift: 0, shift: 0, fan: 0, slow: 0, squash: 0, curl: 0, wag: 0,
 };
 export type Pose = typeof neutral;
 const keys = Object.keys(neutral) as (keyof Pose)[];
@@ -17,6 +17,8 @@ const poses: Record<ActingFace, Partial<Pose>> = {
   normal: {},
   nuzzle: {},
   inspectBell: {},
+  pocketWarmth: {},
+  oneMoreBubble: {},
   echo: {},
   attentive: { near:1.02, far:1, roll:-4, width:26, gape:17, bend:7, fan:3, lift:13, slow:.26 },
   nod: { near:1, far:1, roll:-3, width:28, gape:11, bend:6, fan:3, lift:10, slow:.38 },
@@ -41,7 +43,7 @@ const poses: Record<ActingFace, Partial<Pose>> = {
   sleep: { far: 0, near: 0, width: 34, gape: 0, bend: 16, roll: -4, lift: -28, slow: 1, fan: -2 },
 };
 
-function curve(t: number, points: readonly number[]) {
+export function curve(t: number, points: readonly number[]) {
   for (let i = 2; i < points.length; i += 2) {
     if (t > points[i]) continue;
     const x = Math.max(0, (t - points[i - 2]) / (points[i] - points[i - 2]));
@@ -72,6 +74,23 @@ const glint = [0,0,1080,0,1260,1,1490,0];
 const blink = [0,0,1440,0,1550,1,1640,1,1810,0];
 const sheepish = [0,0,1530,0,2010,1,2410,.95,2830,0];
 const lookAside = [0,0,1720,0,1900,15,2250,15,2530,-6,2790,0];
+// A cheek rests on the fin, the eyes follow a heart down to the bell,
+// then one eye opens to see whether anyone noticed.
+const cheekLook = [0,0,230,1,440,1,730,0];
+const cradle = [0,0,250,0,660,1,920,.93,1350,0];
+const tuckHeart = [0,0,825,0,1320,1,1520,.94,1840,0];
+const warmGlow = [0,0,440,.78,1020,1,2050,.88,2760,0];
+const warmWink = [0,0,1560,0,1750,1,2100,1,2320,0];
+const tuckFlash = [0,0,1460,0,1640,1,1900,0];
+const warmTail = [0,0,500,5,920,-6,1460,2,1890,11,2170,-8,2450,3,2760,0];
+// Draw a breath, blow, follow the bubble and recoil a beat after it pops.
+const inhaleAir = [0,0,300,1,500,0];
+const blow = [0,0,265,0,515,1,860,.95,1100,0];
+const followBubble = [0,0,880,0,1430,1,1580,1,1870,0];
+const flinch = [0,0,1560,0,1670,1,1750,.95,1960,0];
+const chuckle = [0,0,1900,0,2120,1,2410,.94,2790,0];
+const giggle = [0,0,1910,0,2080,1,2250,.25,2380,.85,2680,0];
+const bubbleTail = [0,0,410,-7,890,6,1420,-5,1730,12,2050,-9,2320,5,2700,0];
 // Let the glance lead the larger movement. Shy and proud each get one
 // short gesture before settling. Only the sleepy nod repeats.
 const tuckAway = [0,0,135,0,415,1,590,1,895,0];
@@ -91,6 +110,53 @@ const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period)
 function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace, input?: Stroke) {
   Object.assign(p, neutral, poses[face]);
   switch (face) {
+    case "pocketWarmth": {
+      const look = curve(ms, cheekLook), hold = curve(ms, cradle);
+      const tuck = curve(ms, tuckHeart), wink = curve(ms, warmWink);
+      const warmth = curve(ms, warmGlow);
+      p.glance = 17 * look - 12 * wink;
+      p.glanceY = 12 * look;
+      p.near = (1 - hold) * (1 - wink);
+      p.far = (1 - curve(ms - 65, cradle)) * (1 - .27 * tuck);
+      p.arch -= 2 * Math.max(hold, wink);
+      p.peer = tuck;
+      p.blush = warmth;
+      p.glint = curve(ms, tuckFlash);
+      p.bend += 16 * warmth;
+      p.width += 13 * hold + 10 * wink;
+      p.gape *= (1 - warmth) * (1 - hold);
+      p.curl = .74 * hold + .45 * tuck;
+      p.fan = 5 * look + 9 * wink;
+      p.wag = curve(ms, warmTail);
+      p.roll = 11 * hold - 8 * tuck + 6 * wink;
+      p.shift = 32 * hold - 14 * tuck;
+      p.lift = -22 * hold - 34 * tuck + 36 * wink;
+      p.slow = .55 * hold + .32 * tuck;
+      break;
+    }
+    case "oneMoreBubble": {
+      const breath = curve(ms, inhaleAir), puff = curve(ms, blow);
+      const follow = curve(ms, followBubble), jump = curve(ms, flinch);
+      const grin = curve(ms, chuckle), laugh = curve(ms, giggle);
+      p.glance = -18 * follow - 13 * puff;
+      p.glanceY = 13 * puff - 21 * follow;
+      p.near = (1 - .48 * puff + .1 * follow) * (1 - jump) * (1 - grin);
+      p.far = (1 - .42 * puff + .1 * follow) * (1 - curve(ms - 32, flinch)) * (1 - grin);
+      p.arch -= 2 * grin;
+      p.brow = .7 * jump;
+      p.pout = puff;
+      p.gape = Math.max(0, 76 + 36 * breath - 52 * follow - 60 * jump + 28 * laugh) * (1 - puff);
+      p.bend += 17 * grin - 14 * puff - 23 * jump;
+      p.width += 20 * grin - 18 * puff - 11 * follow;
+      p.blush = .58 * puff + .92 * grin;
+      p.roll = -6 * puff + 10 * follow - 11 * jump + 5 * laugh;
+      p.lift = 26 * breath - 23 * puff + 38 * follow - 46 * jump + 41 * laugh;
+      p.shift = 24 * puff - 36 * follow + 58 * jump;
+      p.fan = 8 * breath - 7 * puff + 14 * jump + 6 * laugh;
+      p.wag = curve(ms, bubbleTail);
+      p.squash = .025 * breath - .022 * puff - .035 * jump + .015 * laugh;
+      break;
+    }
     case "nuzzle": {
       // Look up, paddle towards the hand, then rest the cheek against it.
       const reach = curve(ms, reachHand);
@@ -364,7 +430,7 @@ export function createPerformance() {
     const dt = still ? 0 : delta > 1500 ? 50 : Math.max(0, delta);
     const steps = Math.max(1, Math.ceil(dt / 17));
     for (let i = 0; i < steps; i++) integrate(face, dt / steps, still, eating, input);
-    return { pose, phase, clock };
+    return { pose, phase, clock, elapsed };
   }
   return { step };
 }
@@ -380,7 +446,7 @@ export function joints(p: Pose, phase: number, input: Stroke) {
     left: input.left * .72 + fan - p.curl*21,
     right: input.right * .65 - (p.fan + 4.6 * stroke(104)) + p.curl*25,
     dorsal: -input.tail * .2 + 1.9 * wave(phase - 80, 2700) + .2 * fan,
-    tail: input.tail * .55 + p.curl*6 + 3.6 * wave(phase - 215, 2700) - 1.9 * stroke(260),
+    tail: input.tail * .55 + p.curl*6 + p.wag + 3.6 * wave(phase - 215, 2700) - 1.9 * stroke(260),
     shift: input.turn * 42 + p.shift,
     roll: input.turn * 7 + 1.8 * input.beat + p.roll + .9 * wave(phase, 2700),
     lift: nuzzleLift + 12 * input.beat + p.lift + 7 * breath,

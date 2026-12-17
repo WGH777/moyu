@@ -8,8 +8,19 @@ export const faces = {
 } as const;
 export type Expression = keyof typeof faces;
 export type Face = Expression | "normal" | "echo";
-// An autonomous performance is not a new entry in the expression picker.
-export type IdleFace = Face | "inspectBell";
+// A story belongs to one fresh interaction. The conversation topic may
+// outlive it, but is never enough to replay it on its own.
+export const quietStories = {
+  pocketWarmth: { moment: "pet", title: "藏好摸摸" },
+  oneMoreBubble: { moment: "bubbles", title: "第六颗泡泡" },
+  inspectBell: { moment: "meal", title: "谁的铃铛" },
+} as const satisfies Record<string, { moment: Moment; title: string }>;
+export type QuietStory = keyof typeof quietStories;
+export const storyDuration = 3000;
+export function isStory(face: string): face is QuietStory {
+  return Object.prototype.hasOwnProperty.call(quietStories, face);
+}
+export type IdleFace = Face | QuietStory;
 export const expressions = Object.keys(faces) as Expression[];
 export const stories: Record<Expression, string> = {
   joy: "嘿嘿，被你逗笑啦！", snug: "再摸一下嘛～", puzzled: "咦？刚才有泡泡吗？", tears: "借我靠一小会儿。",
@@ -36,12 +47,12 @@ const idleGestures: Record<Moment, readonly [Face, Face]> = {
   pet: ["wink", "snug"],
   circle: ["wink", "shy"],
 };
-export function idleAt(ms: number, last: Moment = "shell", freshMeal = false, skipGesture = false): IdleFace {
+export function idleAt(ms: number, last: Moment = "shell", story?: QuietStory, skipGesture = false): IdleFace {
   if (ms >= 92000) return "sleep";
   if (ms >= 89600) return "yawn";
   if (ms >= 81000) return "drowsy";
-  if (skipGesture || ms < 42000 || ms >= 45000) return "normal";
-  if (freshMeal && last === "meal") return "inspectBell";
+  if (skipGesture || ms < 42000 || ms >= 42000 + storyDuration) return "normal";
+  if (story && quietStories[story].moment === last) return story;
   const gesture = idleGestures[last];
   return gesture[ms < (gesture[0] === "wink" ? 43100 : 43800) ? 0 : 1];
 }
