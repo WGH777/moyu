@@ -203,13 +203,13 @@ function tick(now: number) {
       motion.release();
     }
   }
-  const pose = motion.step(now, dt);
+  const pose = motion.step(now, dt, props.companion && !demo && !props.eating && props.face === "normal");
   mood.value = pose.mood;
   if (!demo && pose.mood === "content" && now - lastReward > 5100) {
     lastReward = now;
     emit("stroke");
   }
-  paint(pose, dt, naturalBlink.step(visibleFace.value, dt));
+  paint(pose, dt, naturalBlink.step(pose.nuzzle ? "nuzzle" : visibleFace.value, dt));
   schedule();
 }
 
@@ -222,8 +222,8 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
   if (!ready.value) return;
   // Resize on a paint, never clear a paused or hidden pet between frames.
   if (bitmapScale !== requestedScale && source.value) assemble(source.value);
-  const face = visibleFace.value;
-  const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating);
+  const face = input.nuzzle ? "nuzzle" : visibleFace.value;
+  const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating, input);
   // The sleep spring snaps to 1 only after the yawn and settling motion.
   settledSleep = face === "sleep" && pose.slow === 1 && input.settled && !still;
   const bones = joints(pose, phase, input);
@@ -243,10 +243,12 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
     input.lookY += 2.6 * swim.gazeY;
     if (Math.abs(swim.gazeX) + Math.abs(swim.gazeY) > .005) input.settled = false;
   }
-  trunk = !reset ? { x:245 * turn, y:-bones.lift, rotate:bones.roll,
+  // Pointer hit tests and the rendered trunk share the same local offset.
+  const shift = 245 * turn + bones.shift;
+  trunk = !reset ? { x:shift, y:-bones.lift, rotate:bones.roll,
     sx:1 - bones.stretch * .5, sy:1 + bones.stretch } : undefined;
   if (body.value) body.value.style.transform = reset ? "" :
-    `translate(${24500 * turn / 1311}%,${-100 * bones.lift / 1128}%) rotate(${bones.roll}deg) scale(${1 - bones.stretch * .5},${1 + bones.stretch})`;
+    `translate(${100 * shift / 1311}%,${-100 * bones.lift / 1128}%) rotate(${bones.roll}deg) scale(${1 - bones.stretch * .5},${1 + bones.stretch})`;
   for (const part of parts) {
     const name = part.name;
     if (name === "torso") continue;

@@ -582,3 +582,20 @@ test("节奏互动不打断暂停、倾听和进食，也不会绕过奖励冷�
   await nextTick();
   assert.deepEqual(Object.keys(writes.at(-1)[1]).sort(),Object.keys(fresh()).sort());
 });
+
+test("轻抚中突然快扫，自动微笑让位，手选表情和喂食保持优先",t=>{
+  const {pet,advance}=mount(t,true);
+  pet.stroke();
+  pet.reaction.value="surprised";
+  assert.equal(pet.actingFace.value,"startled");
+  assert.equal(pet.speech.value,"哎呀，好快！");
+  advance(300);
+  pet.reaction.value="content";
+  assert.equal(pet.actingFace.value,"snug");
+  pet.express("snug");
+  pet.reaction.value="surprised";
+  assert.equal(pet.actingFace.value,"snug");
+  assert.equal(pet.speech.value,"再摸一下嘛～");
+  pet.feed();
+  assert.equal(pet.actingFace.value,"star");
+});
