@@ -51,7 +51,8 @@ export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: n
   if (side > 0) edges[0] = Math.ceil(root * cols / width);
   else edges[edges.length-1] = Math.floor(root * cols / width);
   const scaleY = rows / height;
-  const tolerance = .35;
+  // Accumulate motion against the last drawn curve in bitmap pixels.
+  const tolerance = .35 / scaleY;
   let bent = false;
 
   function draw(angle: number, time: number, still: boolean) {

@@ -148,50 +148,57 @@ test("反复换向只清除重画区，保留段和新段共用接缝，命中�
   }
 });
 
-test("桌宠缩小鳍片画布时保留原画的摆动时间和幅度，接缝与命中共用像素边界", t => {
+test("桌宠缩小鳍片画布时限制鳍尖误差，接缝与命中共用像素边界", t => {
   mockCanvas(t);
-  for (const [name,width,height,root,side,margin] of fins) {
-    const full = flexibleFin(canvas(width,height).getContext("2d"),root,side,margin);
-    const w = Math.ceil(width/2), h = Math.ceil(height/2);
-    const ctx = canvas(w,h).getContext("2d");
-    const fin = flexibleFin(ctx,root,side,margin,{width,height});
-    const tip = side === 1 ? width : 0;
-    let area = 0, changes = 0;
-    for (let frame=0; frame<300; frame++) {
-      const time = frame*1000/60;
-      const angle = frame < 180 ? 3*Math.sin(time/430) : 24*Math.sin(time/75);
-      ctx.strips.length = 0;
-      ctx.cleared = undefined;
-      const dirty = fin.draw(angle,time,false);
-      assert.equal(dirty,full.draw(angle,time,false),name);
-      assert.equal(fin.offsetAt(root),0);
-      assert.equal(fin.offsetAt(tip),full.offsetAt(tip),name);
-      if (!dirty) {
-        assert.equal(ctx.cleared,undefined);
-        continue;
-      }
-      changes++;
-      const box = ctx.cleared;
-      assert.equal(box.h,h);
-      area += box.w*box.h;
-      let x = box.x;
-      for (const strip of ctx.strips) {
-        assert.equal(strip.x,x);
-        assert.ok(Number.isInteger(x) && Number.isInteger(strip.w) && strip.w>0);
-        for (const u of [0,.5,1]) {
-          const at = x+strip.w*u;
-          const actual = strip.y+strip.slope*strip.w*u;
-          assert.ok(Math.abs(fin.offsetAt(at*width/w)*h/height-actual)<1e-5,name);
+  for (const divisor of [2,3]) {
+    for (const [name,width,height,root,side,margin] of fins) {
+      const full = flexibleFin(canvas(width,height).getContext("2d"),root,side,margin);
+      const w = Math.ceil(width/divisor), h = Math.ceil(height/divisor);
+      const ctx = canvas(w,h).getContext("2d");
+      const fin = flexibleFin(ctx,root,side,margin,{width,height});
+      const tip = side === 1 ? width : 0;
+      let area = 0, changes = 0, idle = 0, fullIdle = 0;
+      for (let frame=0; frame<300; frame++) {
+        const time = frame*1000/60;
+        const angle = frame < 180 ? 3*Math.sin(time/430) : 24*Math.sin(time/75);
+        ctx.strips.length = 0;
+        ctx.cleared = undefined;
+        const dirty = fin.draw(angle,time,false);
+        const fullDirty = full.draw(angle,time,false);
+        if (frame < 180) {
+          if (dirty) idle++;
+          if (fullDirty) fullIdle++;
         }
-        x += strip.w;
+        assert.equal(fin.offsetAt(root),0);
+        assert.ok(Math.abs(fin.offsetAt(tip)-full.offsetAt(tip)) <= .35*(1+divisor)+1e-5,name);
+        if (!dirty) {
+          assert.equal(ctx.cleared,undefined);
+          continue;
+        }
+        changes++;
+        const box = ctx.cleared;
+        assert.equal(box.h,h);
+        area += box.w*box.h;
+        let x = box.x;
+        for (const strip of ctx.strips) {
+          assert.equal(strip.x,x);
+          assert.ok(Number.isInteger(x) && Number.isInteger(strip.w) && strip.w>0);
+          for (const u of [0,.5,1]) {
+            const at = x+strip.w*u;
+            const actual = strip.y+strip.slope*strip.w*u;
+            assert.ok(Math.abs(fin.offsetAt(at*width/w)*h/height-actual)<1e-5,name);
+          }
+          x += strip.w;
+        }
+        assert.equal(x,box.x+box.w);
+        assert.ok(x<=w && box.x>=0);
       }
-      assert.equal(x,box.x+box.w);
-      assert.ok(x<=w && box.x>=0);
+      assert.ok(changes>50 && area>0);
+      assert.ok(idle>0 && idle<fullIdle,name);
+      fin.draw(0,5000,true);
+      assert.equal(fin.offsetAt(tip),0);
+      assert.deepEqual(ctx.cleared,{x:0,y:0,w,h});
     }
-    assert.ok(changes>50 && area>0);
-    fin.draw(0,5000,true);
-    assert.equal(fin.offsetAt(tip),0);
-    assert.deepEqual(ctx.cleared,{x:0,y:0,w,h});
   }
 });
 

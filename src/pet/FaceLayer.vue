@@ -181,7 +181,7 @@ function draw(p: Pose, input: Stroke, blink: number, clock: number, neutral: boo
     canvas.height = 600 * scale;
     // Resizing clears even a cached neutral or sleeping face.
     neutralDrawn = false;
-    unchangedClosedFace = closedFaceCache();
+    unchangedClosedFace = closedFaceCache(scale);
   }
   if (neutral && neutralDrawn) return;
   const c = canvas.getContext("2d");

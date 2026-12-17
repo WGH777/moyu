@@ -79,12 +79,12 @@ function position(part: Part) {
   };
 }
 
-// The native pet is at most ~249 CSS px across. Half-size moving layers
-// still cover it at 2x. Use full detail at 250% and above and on the Web.
-let density: MediaQueryList | undefined;
+// The native pet is at most ~249 CSS px across. Choose a backing store
+// wider than the displayed pet and retain full detail on the Web.
+let medium: MediaQueryList | undefined, dense: MediaQueryList | undefined;
 let requestedScale = 1, bitmapScale = 1;
 function selectDetail() {
-  requestedScale = density?.matches ? 1 : .5;
+  requestedScale = dense?.matches ? 1 : medium?.matches ? .5 : 1/3;
 }
 
 // Preserve the original anchors and leave transparent space for flexible tips.
@@ -98,14 +98,14 @@ function assemble(img: HTMLImageElement) {
     const height = cropHeight + 2 * margin;
     const tile = tiles.get(part.name);
     if (!tile) throw new Error("缺少鱼鳍画布");
-    const scale = margin ? bitmapScale : 1;
-    const cols = Math.ceil(width * scale), rows = Math.ceil(height * scale);
+    const cols = Math.ceil(width * bitmapScale), rows = Math.ceil(height * bitmapScale);
     if (tile.width !== cols) tile.width = cols;
     if (tile.height !== rows) tile.height = rows;
     const ctx = tile.getContext("2d");
     if (!ctx) throw new Error("无法装配鱼鳍");
     ctx.clearRect(0,0,cols,rows);
     ctx.save();
+    if (bitmapScale < 1) ctx.imageSmoothingQuality = "high";
     ctx.scale(cols / width, rows / height);
     ctx.translate(-x, margin - y);
     ctx.clip(paths.get(part.name)!);
@@ -458,9 +458,11 @@ watch(() => props.coat, () => {
 });
 onMounted(() => {
   if (props.desktop) {
-    density = window.matchMedia("(min-resolution: 2.5dppx)");
+    medium = window.matchMedia("(min-resolution: 1.5dppx)");
+    dense = window.matchMedia("(min-resolution: 2.5dppx)");
     selectDetail();
-    density.addEventListener("change", selectDetail);
+    medium.addEventListener("change", selectDetail);
+    dense.addEventListener("change", selectDetail);
   }
   media = window.matchMedia("(prefers-reduced-motion: reduce)");
   syncPreference();
@@ -471,7 +473,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stop();
-  density?.removeEventListener("change", selectDetail);
+  medium?.removeEventListener("change", selectDetail);
+  dense?.removeEventListener("change", selectDetail);
   media?.removeEventListener("change", syncPreference);
   detach();
 });
