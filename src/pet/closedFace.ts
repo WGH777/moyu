@@ -1,4 +1,4 @@
-import { blinkAt } from "./life.ts";
+import { blinkAt, blinkDurationMs } from "./life.ts";
 import type { ActingFace, Pose } from "./choreography.ts";
 
 export function createNaturalBlink() {
@@ -15,7 +15,10 @@ export function createNaturalBlink() {
     age += dt;
     return blinkAt(age);
   }
-  return { request, step, reset: () => { age = Infinity; } };
+  return {
+    request, step, reset: () => { age = Infinity; },
+    get active() { return age < blinkDurationMs; },
+  };
 }
 
 // Only the face canvas can be reused. The fins, bell and breathing keep

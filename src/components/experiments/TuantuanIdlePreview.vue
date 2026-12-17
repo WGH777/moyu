@@ -8,7 +8,7 @@ import { artworkPoint, createCuddle } from "../../pet/interaction";
 import { createTickle } from "../../pet/rhythm";
 import { swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
 import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
-import { createDrawClock, createPerformance, joints, type ActingFace } from "../../pet/choreography";
+import { calmDelayMs, createDrawClock, createPerformance, desktopIdle, gazeHoldMs, joints, type ActingFace } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
 import { createNaturalBlink } from "../../pet/closedFace";
 import { inside } from "../../pet/life";
@@ -167,9 +167,11 @@ function planBlink() {
 function tick(now: number) {
   frame = 0;
   if (!running.value) return;
-  const dt = drawClock.step(now, sleeping.value && settledSleep && !demo);
+  const idle = props.desktop && !props.navigate && !props.eating && !naturalBlink.active &&
+    desktopIdle(visibleFace.value, calmTime, now - lastGaze);
+  const dt = drawClock.step(now, !demo && (idle || (sleeping.value && settledSleep)));
   if (dt === undefined) return schedule();
-  if (now - lastGaze > 1800 && !demo) motion.leave();
+  if (now - lastGaze > gazeHoldMs && !demo) motion.leave();
   if (demo) {
     const elapsed = Math.max(0, now - demo.start);
     if (demo.fast && elapsed < 420) {
@@ -244,9 +246,11 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
     if (reset) tile.style.transform = "";
     else tileTransform(tile, transform);
   }
-  calmTime = face === "normal" && input.settled && input.mood === "relaxed" && blink === 1
+  // A natural blink moves the eyelids without disturbing a resting body.
+  // Repaint through the blink and once again when the eyes reopen.
+  calmTime = face === "normal" && input.settled && input.mood === "relaxed" && (props.desktop || blink === 1)
     ? calmTime + Math.min(dt, 50) : 0;
-  faceLayer.value?.draw(pose, input, blink, clock, calmTime > 1250);
+  faceLayer.value?.draw(pose, input, blink, clock, blink === 1 && calmTime > calmDelayMs);
 }
 
 function endContact() {
@@ -303,6 +307,7 @@ function beginStroke(clientX: number, clientY: number, at: number) {
   const point = hit({clientX, clientY});
   if (!point) return;
   const time = at + (host.performance.timeOrigin - performance.timeOrigin);
+  if (props.desktop) lastGaze = performance.now();
   if (running.value) motion.move(26 + point.u * 228, 27 + point.v * 196, time);
   else quietSample = { x:clientX, y:clientY, at:time };
 }

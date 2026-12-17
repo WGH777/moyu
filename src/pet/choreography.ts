@@ -256,18 +256,27 @@ function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
   }
 }
 
-// Keep the same animation callback for instant wake-up. Only a fully
-// settled sleeper can skip work, and the next pose gets all elapsed time.
+// Only reuse the neutral face once the eyes, expression and motion settle.
+export const calmDelayMs = 1250;
+export const gazeHoldMs = 1800;
+export function desktopIdle(face: ActingFace, calmMs: number, sincePointerMs: number) {
+  // A pointer event can precede the next motion step, so the last pose
+  // alone cannot tell us whether there is new input to display.
+  return face === "normal" && calmMs > calmDelayMs && sincePointerMs > gazeHoldMs;
+}
+
+// Keep the same animation callback for instant wake-up. A settled pose
+// can skip a redraw, and the next pose gets all elapsed time.
 export function createDrawClock() {
   const interval = 1000 / 30;
   let last: number | undefined;
   let due = 0;
-  function step(now: number, settledSleep: boolean) {
-    if (settledSleep && now + .25 < due) return;
+  function step(now: number, atRest: boolean) {
+    if (atRest && now + .25 < due) return;
     const dt = last === undefined ? 0 : Math.max(0, now - last);
     // Follow the ideal cadence on uneven refresh rates. After a stall,
     // start from now instead of trying to paint missed frames.
-    due = (settledSleep && last !== undefined && now - due < interval ? due : now) + interval;
+    due = (atRest && last !== undefined && now - due < interval ? due : now) + interval;
     last = now;
     return dt;
   }
