@@ -79,22 +79,41 @@ function position(part: Part) {
   };
 }
 
+// The native pet is at most ~249 CSS px across. Half-size moving layers
+// still cover it at 2x. Use full detail at 250% and above and on the Web.
+let density: MediaQueryList | undefined;
+let requestedScale = 1, bitmapScale = 1;
+function selectDetail() {
+  requestedScale = density?.matches ? 1 : .5;
+}
+
 // Preserve the original anchors and leave transparent space for flexible tips.
 function assemble(img: HTMLImageElement) {
   const painted = paintCoat(img,props.coat);
+  const resizing = bitmapScale !== requestedScale;
+  bitmapScale = requestedScale;
   for (const part of parts) {
-    const [x, y] = part.box;
-    const ctx = tiles.get(part.name)?.getContext("2d");
-    if (!ctx) throw new Error("无法装配鱼鳍");
-    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
-    ctx.save();
+    const [x, y, width, cropHeight] = part.box;
     const margin = finMargin[part.name];
+    const height = cropHeight + 2 * margin;
+    const tile = tiles.get(part.name);
+    if (!tile) throw new Error("缺少鱼鳍画布");
+    const scale = margin ? bitmapScale : 1;
+    const cols = Math.ceil(width * scale), rows = Math.ceil(height * scale);
+    if (tile.width !== cols) tile.width = cols;
+    if (tile.height !== rows) tile.height = rows;
+    const ctx = tile.getContext("2d");
+    if (!ctx) throw new Error("无法装配鱼鳍");
+    ctx.clearRect(0,0,cols,rows);
+    ctx.save();
+    ctx.scale(cols / width, rows / height);
     ctx.translate(-x, margin - y);
     ctx.clip(paths.get(part.name)!);
     ctx.drawImage(painted, 0, 0);
     ctx.restore();
     if (part.name === "tail" && secondTransform && secondTail.value) tailCopy.paint(secondTail.value, ctx.canvas, true);
-    if (margin) fins.set(part.name, flexibleFin(ctx, part.pivot[0] - x, part.name === "left" ? -1 : 1, margin));
+    if (margin) fins.set(part.name, flexibleFin(ctx, part.pivot[0] - x, part.name === "left" ? -1 : 1,
+      margin, {width,height}, resizing ? fins.get(part.name)?.trail : undefined));
   }
   if (painted !== img && painted instanceof HTMLCanvasElement) painted.width = painted.height = 0;
   if (ready.value) return;
@@ -194,11 +213,15 @@ function tick(now: number) {
   schedule();
 }
 
-function tileTransform(tile: HTMLCanvasElement, t: PartTransform) {
-  tile.style.transform = `translate(${100 * t.x / tile.width}%,${100 * t.y / tile.height}%) rotate(${t.rotate}deg) scale(${t.sx},${t.sy})`;
+function tileTransform(tile: HTMLCanvasElement, t: PartTransform, part: Part) {
+  const height = part.box[3] + 2 * finMargin[part.name];
+  tile.style.transform = `translate(${100 * t.x / part.box[2]}%,${100 * t.y / height}%) rotate(${t.rotate}deg) scale(${t.sx},${t.sy})`;
 }
 
 function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number, still = false) {
+  if (!ready.value) return;
+  // Resize on a paint, never clear a paused or hidden pet between frames.
+  if (bitmapScale !== requestedScale && source.value) assemble(source.value);
   const face = visibleFace.value;
   const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating);
   // The sleep spring snaps to 1 only after the yawn and settling motion.
@@ -224,8 +247,10 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
     sx:1 - bones.stretch * .5, sy:1 + bones.stretch } : undefined;
   if (body.value) body.value.style.transform = reset ? "" :
     `translate(${24500 * turn / 1311}%,${-100 * bones.lift / 1128}%) rotate(${bones.roll}deg) scale(${1 - bones.stretch * .5},${1 + bones.stretch})`;
-  for (const [name, tile] of tiles) {
+  for (const part of parts) {
+    const name = part.name;
     if (name === "torso") continue;
+    const tile = tiles.get(name)!;
     const angle = bones[name];
     const dirty = fins.get(name)?.draw(angle, clock, reset);
     let transform: PartTransform;
@@ -235,7 +260,7 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
       secondTransform = undefined;
       if (secondary && secondTail.value && tailCopy.paint(secondTail.value, tile, !!dirty)) {
         secondTransform = secondary;
-        tileTransform(secondTail.value, secondary);
+        tileTransform(secondTail.value, secondary, tail);
       } else tailCopy.hide(!swim);
     } else {
       const stretch = angle * .003;
@@ -244,13 +269,13 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
     }
     if (!reset) transforms.set(name, transform);
     if (reset) tile.style.transform = "";
-    else tileTransform(tile, transform);
+    else tileTransform(tile, transform, part);
   }
   // A natural blink moves the eyelids without disturbing a resting body.
   // Repaint through the blink and once again when the eyes reopen.
   calmTime = face === "normal" && input.settled && input.mood === "relaxed" && (props.desktop || blink === 1)
     ? calmTime + Math.min(dt, 50) : 0;
-  faceLayer.value?.draw(pose, input, blink, clock, blink === 1 && calmTime > calmDelayMs);
+  faceLayer.value?.draw(pose, input, blink, clock, blink === 1 && calmTime > calmDelayMs, bitmapScale);
 }
 
 function endContact() {
@@ -432,6 +457,11 @@ watch(() => props.coat, () => {
   if (source.value && ready.value) assemble(source.value);
 });
 onMounted(() => {
+  if (props.desktop) {
+    density = window.matchMedia("(min-resolution: 2.5dppx)");
+    selectDetail();
+    density.addEventListener("change", selectDetail);
+  }
   media = window.matchMedia("(prefers-reduced-motion: reduce)");
   syncPreference();
   if (source.value?.naturalWidth) loadMask(source.value);
@@ -441,6 +471,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stop();
+  density?.removeEventListener("change", selectDetail);
   media?.removeEventListener("change", syncPreference);
   detach();
 });
@@ -458,7 +489,7 @@ onBeforeUnmount(() => {
           <canvas ref="secondTail" class="other-lobe" width="0" height="0" :style="position(tail)" />
           <canvas v-for="part in parts" :key="part.name"
             :ref="el => { if (el) tiles.set(part.name, el as HTMLCanvasElement); }"
-            :width="part.box[2]" :height="part.box[3] + 2 * finMargin[part.name]" :style="position(part)" />
+            :style="position(part)" />
           <FaceLayer ref="faceLayer" v-show="!assembly" />
           <svg v-if="visibleFace === 'inspectBell'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
             <path fill="#fffdd7" stroke="#ffed89" stroke-width="3" d="M0 -53 Q4 -5 45 0 Q4 5 0 53 Q-4 5 -45 0 Q-4 -5 0 -53Z"/>

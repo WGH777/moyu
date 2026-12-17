@@ -173,16 +173,26 @@ function init(image: HTMLImageElement) {
   neutralDrawn = false;
 }
 
-function draw(p: Pose, input: Stroke, blink: number, clock: number, neutral: boolean) {
-  if (!layers || (neutral && neutralDrawn)) return;
-  const c = surface.value?.getContext("2d");
+function draw(p: Pose, input: Stroke, blink: number, clock: number, neutral: boolean, scale: number) {
+  const canvas = surface.value;
+  if (!layers || !canvas) return;
+  if (canvas.width !== 720 * scale) {
+    canvas.width = 720 * scale;
+    canvas.height = 600 * scale;
+    // Resizing clears even a cached neutral or sleeping face.
+    neutralDrawn = false;
+    unchangedClosedFace = closedFaceCache();
+  }
+  if (neutral && neutralDrawn) return;
+  const c = canvas.getContext("2d");
   if (!c) return;
   neutralDrawn = neutral;
   if (unchangedClosedFace(p)) return;
-  c.clearRect(0, 0, 720, 600);
+  c.clearRect(0, 0, canvas.width, canvas.height);
 
-  c.drawImage(layers.skin, 0, 0);
   c.save();
+  c.scale(scale, scale);
+  c.drawImage(layers.skin, 0, 0);
   c.translate(-72, -320);
   c.lineCap = "round";
   c.lineJoin = "round";
