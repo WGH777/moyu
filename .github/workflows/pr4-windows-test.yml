@@ -18,7 +18,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $baseline = '69920e5900f41ef70ca6a7d59d41179af54e3533'
-          $candidate = '6128459570c6579a55392fc84f803fecaae9d145'
+          $candidate = '28fea7c3e1b263794183b8b6168e10dc7f91cc54'
           $target = 'x86_64-pc-windows-msvc'
           if ($env:ImageOS -cne 'win22' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Unexpected runner' }
           Write-Host "Image $env:ImageOS $env:ImageVersion $env:RUNNER_ARCH"
@@ -422,7 +422,7 @@ jobs:
           try {
               # Exercise the candidate once under the runner's default preference, then compare animated runs.
               $trial=-1
-              foreach ($sha in @($candidate,$baseline,$candidate,$candidate,$baseline)) {
+              foreach ($sha in @($candidate,$baseline,$candidate,$candidate,$baseline,$candidate,$baseline,$baseline,$candidate)) {
                   $trial++
                   if ($trial -eq 1 -and $original -eq 0) { [PetTest]::SessionAnimation(1) }
                   $env:WEBVIEW2_USER_DATA_FOLDER=Join-Path $env:RUNNER_TEMP "pet-profile-$trial"
