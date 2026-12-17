@@ -1,4 +1,4 @@
-name: Windows animated desktop comparison
+name: Windows desktop layer comparison
 on:
   push:
     branches: ['test/pr4-windows-x64-200f086']
@@ -17,8 +17,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $baseline = '3fe5bed2d4832611db2fe15c6d932f6e526b0048'
-          $candidate = 'b65e4cf0f0b5da98366f17a81a6f00da80bfca78'
+          $baseline = '69920e5900f41ef70ca6a7d59d41179af54e3533'
+          $candidate = '6128459570c6579a55392fc84f803fecaae9d145'
           $target = 'x86_64-pc-windows-msvc'
           if ($env:ImageOS -cne 'win22' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Unexpected runner' }
           Write-Host "Image $env:ImageOS $env:ImageVersion $env:RUNNER_ARCH"
@@ -420,10 +420,11 @@ jobs:
           if ($original -notin 0,1) { throw 'Unknown animation preference' }
           Write-Host "Original session animations $original"
           try {
-              if ($original -eq 0) { [PetTest]::SessionAnimation(1) }
-              $trial=0
-              foreach ($sha in @($baseline,$candidate,$candidate,$baseline)) {
+              # Exercise the candidate once under the runner's default preference, then compare animated runs.
+              $trial=-1
+              foreach ($sha in @($candidate,$baseline,$candidate,$candidate,$baseline)) {
                   $trial++
+                  if ($trial -eq 1 -and $original -eq 0) { [PetTest]::SessionAnimation(1) }
                   $env:WEBVIEW2_USER_DATA_FOLDER=Join-Path $env:RUNNER_TEMP "pet-profile-$trial"
                   if (Test-Path -LiteralPath $env:WEBVIEW2_USER_DATA_FOLDER) { throw 'Expected a new test profile' }
                   $exe=$artifacts[$sha]
@@ -482,17 +483,84 @@ jobs:
                       if (!($issues -match 'Corner')) { Write-Host 'PASS Four corners hit the underlying test window' }
                       try { Wait-PetState { [PetTest]::Gold($w) -ge 5 } 'Golden artwork visible in central area' } catch { $issues.Add("Artwork visibility") }
                       Write-Host "Host client animations (1 on, 0 off, -1 unknown): $([PetTest]::AnimationPreference())"
-                      Measure-PetStage 'idle'
-                      Measure-PetStage 'stroke' 12000 1
-                      Click-Pet 150 207 $true
-                      Wait-PetState { ![PetTest]::Compact($w) } 'Right click opened the controls'
-                      Click-Pet 227 349
-                      Wait-PetState { [PetTest]::Compact($w) } 'Selecting the nap restores compact area'
-                      Measure-PetStage 'nap' 12000 1
-                      Move-Pet 1
-                      Move-Pet -1
-                      Click-Pet 150 207 $true
-                      Wait-PetState { ![PetTest]::Compact($w) } 'Menu available after successive drags'
+                      if ($trial -eq 0) {
+                          $clear1=[PetTest]::ClearSamples($w,20,55,88)
+                          $back.BackColor=[Drawing.Color]::FromArgb(67,129,92)
+                          $back.Refresh()
+                          Pump-Desktop 450
+                          $clear2=[PetTest]::ClearSamples($w,67,129,92)
+                          Write-Host "Background samples inside pet region before and after recoloring: $clear1 and $clear2"
+                          if ($clear1 -lt 8 -or $clear2 -lt 8) { $issues.Add('Transparent composition') }
+                          else { Write-Host 'PASS Transparent pixels follow changes in the underlying window' }
+                          Pump-Desktop 1300
+                          Click-Pet 150 207 $true
+                          Wait-PetState { ![PetTest]::Compact($w) } 'Right click opened the controls'
+                          Click-Pet 182 27
+                          Wait-PetState { ([PetTest]::GetWindowLong($w,-20) -band 8) -ne 0 } 'Pin on'
+                          Press-PetKey 27
+                          Wait-PetState { [PetTest]::Compact($w) } 'Esc restored compact area'
+                          Press-PetKey 9
+                          Wait-PetState { ![PetTest]::Compact($w) } 'Tab opened the controls'
+                          Press-PetKey 27
+                          Wait-PetState { [PetTest]::Compact($w) } 'Esc closed the keyboard menu'
+                          $beforeResources=[PetTest]::GetGuiResources($p.Handle,0)
+                          foreach ($n in 1..5) {
+                              Click-Pet 150 207 $true
+                              Wait-PetState { ![PetTest]::Compact($w) } "Open cycle $n"
+                              Click-Pet 150 207 $true
+                              Wait-PetState { [PetTest]::Compact($w) } "Close cycle $n"
+                          }
+                          Write-Host "Pet GDI count before and after five cycles $beforeResources $([PetTest]::GetGuiResources($p.Handle,0))"
+                          Check-BackgroundClick
+                          Click-Pet 150 207 $true
+                          Wait-PetState { ![PetTest]::Compact($w) } 'Reopen after switching focus'
+                          Click-Pet 182 27
+                          Wait-PetState { ([PetTest]::GetWindowLong($w,-20) -band 8) -eq 0 } 'Pin off'
+                          Click-Pet 227 349
+                          Wait-PetState { [PetTest]::Compact($w) } 'Selecting the nap restores compact area'
+                          Pump-Desktop 650
+                          Move-Pet 1
+                          Move-Pet -1
+                          Click-Pet 150 207 $true
+                          Wait-PetState { ![PetTest]::Compact($w) } 'Menu available after successive drags'
+                          Click-Pet 250 27
+                          Press-PetKey 27
+                          Wait-PetState { [PetTest]::Compact($w) } 'Pause and close controls'
+                          Pump-Desktop 650
+                          Click-Pet 150 207 $true
+                          Wait-PetState { ![PetTest]::Compact($w) } 'Reopen while paused'
+                          Click-Pet 250 27
+                          Press-PetKey 27
+                          Wait-PetState { [PetTest]::Compact($w) } 'Resume and close controls'
+                          [void][PetTest]::ShowWindow($w,6)
+                          Wait-PetState { [PetTest]::IsIconic($w) } 'Minimized'
+                          Pump-Desktop 650
+                          [void][PetTest]::ShowWindow($w,9)
+                          [void][PetTest]::SetWindowPos($w,0,85,72,0,0,17)
+                          Wait-PetState { ![PetTest]::IsIconic($w) -and [PetTest]::Compact($w) } 'Restored compact area' 9000
+                          Wait-PetState { [PetTest]::Gold($w) -ge 5 } 'Fish visible again after restore' 9000
+                          Click-Pet 150 207 $true
+                          Wait-PetState { ![PetTest]::Compact($w) } 'Controls available after restore'
+                          Click-Pet 284 349
+                          Pump-Desktop 450
+                          if ([PetTest]::Compact($w)) { throw 'Conversation did not keep expanded area' }
+                          Press-PetKey 27
+                          Wait-PetState { [PetTest]::Compact($w) } 'Esc collapsed the conversation'
+                          Click-Pet 150 207 $true
+                          Wait-PetState { ![PetTest]::Compact($w) } 'Can reopen controls after hiding conversation'
+                      } else {
+                          Measure-PetStage 'idle'
+                          Measure-PetStage 'stroke' 12000 1
+                          Click-Pet 150 207 $true
+                          Wait-PetState { ![PetTest]::Compact($w) } 'Right click opened the controls'
+                          Click-Pet 227 349
+                          Wait-PetState { [PetTest]::Compact($w) } 'Selecting the nap restores compact area'
+                          Measure-PetStage 'nap' 12000 1
+                          Move-Pet 1
+                          Move-Pet -1
+                          Click-Pet 150 207 $true
+                          Wait-PetState { ![PetTest]::Compact($w) } 'Menu available after successive drags'
+                      }
                       Click-Pet 318 27
                       if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Exit button did not close cleanly' }
                       Write-Host 'PASS Exit button returned code 0'
