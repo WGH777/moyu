@@ -1,4 +1,4 @@
-name: PR 4 isolated Windows checks
+name: Windows desktop idle checks
 on:
   push:
     branches: ['test/pr4-windows-x64-200f086']
@@ -17,7 +17,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $sha = '3fe5bed2d4832611db2fe15c6d932f6e526b0048'
+          $sha = 'b65e4cf0f0b5da98366f17a81a6f00da80bfca78'
           $target = 'x86_64-pc-windows-msvc'
           if ($env:ImageOS -cne 'win22' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Unexpected runner' }
           Write-Host "Image $env:ImageOS $env:ImageVersion $env:RUNNER_ARCH"
@@ -207,6 +207,30 @@ jobs:
                       return count;
                   } finally { ReleaseDC(IntPtr.Zero,dc); }
               }
+              [DllImport("user32.dll", ExactSpelling=true)] static extern bool SystemParametersInfoW(uint action, uint size, out int value, uint flags);
+              public static int AnimationPreference() {
+                  int enabled;
+                  // Read SPI_GETCLIENTAREAANIMATION on the disposable runner only.
+                  return SystemParametersInfoW(0x1042,0,out enabled,0) ? enabled : -1;
+              }
+              // Compare the same in-window colour samples. Only the count of
+              // changing samples is logged. Never retain an image or sample another app.
+              public static long PetSignature(IntPtr w) {
+                  Rect r=Bounds(w);
+                  IntPtr dc=GetDC(IntPtr.Zero);
+                  if(dc==IntPtr.Zero) throw new Exception("Missing test display");
+                  long signature=17;
+                  try {
+                      for(int i=30;i<=70;i+=8) for(int j=40;j<=64;j+=6) {
+                          int x=r.Left+(r.Right-r.Left)*i/100,y=r.Top+(r.Bottom-r.Top)*j/100;
+                          if(Root(x,y)!=w) throw new Exception("Pet probe lost the test window");
+                          uint color=GetPixel(dc,x,y);
+                          if(color==0xffffffffu) throw new Exception("Invalid pet pixel");
+                          signature=unchecked(signature*31+color);
+                      }
+                      return signature;
+                  } finally { ReleaseDC(IntPtr.Zero,dc); }
+              }
               public static int Gold(IntPtr w) {
                   Rect r=Bounds(w);
                   int result=0;
@@ -329,7 +353,18 @@ jobs:
                       $start=Read-PetCounters $ids
                       $watch=[Diagnostics.Stopwatch]::StartNew()
                       $moves=0
+                      $changes=0
+                      $probes=0
+                      $nextProbe=0
+                      $previous=$null
                       do {
+                          if (!$iconic -and $watch.ElapsedMilliseconds -ge $nextProbe) {
+                              $signature=[PetTest]::PetSignature($w)
+                              if ($null -ne $previous -and $previous -ne $signature) { $changes++ }
+                              $previous=$signature
+                              $probes++
+                              $nextProbe=$watch.ElapsedMilliseconds+500
+                          }
                           if ($swipe) {
                               $px=[int]($bounds.Left+$scale*(148+36*[Math]::Sin($watch.Elapsed.TotalSeconds*5.2)))
                               $py=[int]($bounds.Top+$scale*204)
@@ -354,6 +389,7 @@ jobs:
                       processes=$start.Count;cpuMs=[Math]::Round($cpu,1);totalCpuPct=[Math]::Round(100*$cpu/$ms/[Environment]::ProcessorCount,3)
                       privateStartMiB=[Math]::Round($start.Bytes/1MB,2);privateEndMiB=[Math]::Round($end.Bytes/1MB,2)
                       mainGdi=[PetTest]::GetGuiResources($p.Handle,0);mouseMoves=$moves
+                      visualSamples=$probes;changedSamples=$changes
                   }
                   Write-Host ('PETPERF '+($record | ConvertTo-Json -Compress))
               }
@@ -421,6 +457,7 @@ jobs:
               Write-Host "Background samples inside pet region before and after recoloring: $clear1 and $clear2"
               if ($clear1 -lt 8 -or $clear2 -lt 8) { $issues.Add('Transparent composition') }
               else { Write-Host 'PASS Transparent pixels follow changes in the underlying window' }
+              Write-Host "Host client animations (1 on, 0 off, -1 unknown): $([PetTest]::AnimationPreference())"
               Measure-PetStage 'idle'
               Measure-PetStage 'stroke'
               Click-Pet 150 207 $true
