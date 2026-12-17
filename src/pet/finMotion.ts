@@ -28,29 +28,38 @@ export function angleTrail(delay: number) {
 
 export const finMargin = { tail: 48, left: 24, right: 24, dorsal: 0, torso: 0 };
 
-export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: number, margin: number) {
-  const { width, height } = ctx.canvas;
+export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: number, margin: number,
+  artwork: { width: number; height: number } = ctx.canvas, history?: ReturnType<typeof angleTrail>) {
+  const { width, height } = artwork;
+  const { width: cols, height: rows } = ctx.canvas;
   const reach = side > 0 ? width - root : root;
   const original = document.createElement("canvas");
-  original.width = width;
-  original.height = height;
+  original.width = cols;
+  original.height = rows;
   const snapshot = original.getContext("2d");
   if (!snapshot) throw new Error("无法缓存鱼鳍");
   snapshot.drawImage(ctx.canvas, 0, 0);
-  const trail = angleTrail(reach > 280 ? 225 : 145);
+  const trail = history ?? angleTrail(reach > 280 ? 225 : 145);
   const from = side > 0 ? root : 0;
   const to = side > 0 ? width : root;
   const step = Math.ceil(reach / 12);
   const points = new Float32Array(Math.ceil(reach / step) + 1);
   const drawn = new Float32Array(points.length);
-  const tolerance = .35;
+  // Simulate in artwork units. Round shared strip boundaries once in the
+  // bitmap so a partial redraw never clears part of a neighbouring strip.
+  const edges = Int32Array.from(points, (_, i) => Math.round(Math.min(to, from + i*step) * cols / width));
+  if (side > 0) edges[0] = Math.ceil(root * cols / width);
+  else edges[edges.length-1] = Math.floor(root * cols / width);
+  const scaleY = rows / height;
+  // Accumulate motion against the last drawn curve in bitmap pixels.
+  const tolerance = .35 / scaleY;
   let bent = false;
 
   function draw(angle: number, time: number, still: boolean) {
     if (still) {
       trail.clear();
       if (bent) {
-        ctx.clearRect(0, 0, width, height);
+        ctx.clearRect(0, 0, cols, rows);
         ctx.drawImage(original, 0, 0);
         drawn.fill(0);
         bent = false;
@@ -82,13 +91,11 @@ export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: n
     for (let i = first; i <= last; i++) drawn[i] = points[i];
     const start = Math.max(0, first - 1);
     const end = Math.min(points.length - 1, last + 1);
-    const left = from + start * step;
-    ctx.clearRect(left, 0, Math.min(to, from + end * step) - left, height);
+    ctx.clearRect(edges[start], 0, edges[end]-edges[start], rows);
     for (let i = start; i < end; i++) {
-      const x = from + i * step;
-      const w = Math.min(step, to - x);
-      ctx.setTransform(1, (drawn[i+1] - drawn[i]) / w, 0, 1, x, drawn[i]);
-      ctx.drawImage(original, x, 0, w, height, 0, 0, w, height);
+      const x = edges[i], w = edges[i+1] - x;
+      ctx.setTransform(1, (drawn[i+1] - drawn[i]) * scaleY / w, 0, 1, x, drawn[i] * scaleY);
+      ctx.drawImage(original, x, 0, w, rows, 0, 0, w, rows);
     }
     ctx.resetTransform();
     bent = true;
@@ -98,13 +105,14 @@ export function flexibleFin(ctx: CanvasRenderingContext2D, root: number, side: n
   // Hit testing undoes exactly the shear of the last *drawn* strip. Using
   // the newer trail here would move the hit zone during a skipped redraw.
   function offsetAt(x: number) {
-    if (!bent || x < from || x > to) return 0;
-    const i = Math.min(drawn.length - 2, Math.floor((x - from) / step));
-    const start = from + i * step;
-    const t = (x - start) / Math.min(step, to - start);
+    const pixel = x * cols / width;
+    if (!bent || pixel < edges[0] || pixel > edges[edges.length-1]) return 0;
+    let i = 0;
+    while (pixel > edges[i+1]) i++;
+    const t = (pixel - edges[i]) / (edges[i+1] - edges[i]);
     return drawn[i] + (drawn[i + 1] - drawn[i]) * t;
   }
-  return { draw, offsetAt };
+  return { draw, offsetAt, trail };
 }
 
 // During a turn the two lobes share the same painted rays and delayed tip.

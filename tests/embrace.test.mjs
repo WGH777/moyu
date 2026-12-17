@@ -110,6 +110,29 @@ test("双鳍先打开再向内合，长抱不重播靠近动作，切换连续�
   }
 });
 
+test("小画布闭眼时累计微小嘴型变化，闭合、转表情和重新睁眼立即重画",()=>{
+  const p={...createPerformance().step("snug",0,true).pose,gape:4};
+  const skip=closedFaceCache(1/3);
+  assert.equal(skip(p),false);
+  p.gape+=.4;
+  assert.equal(skip(p),true);
+  p.gape+=.4;
+  assert.equal(skip(p),true);
+  p.gape+=.4;
+  assert.equal(skip(p),false);
+  p.blush+=.01;
+  assert.equal(skip(p),false);
+  p.gape=.2;
+  assert.equal(skip(p),false);
+  p.gape=0;
+  assert.equal(skip(p),false);
+  assert.equal(skip(p),true);
+  p.near=.01;
+  assert.equal(skip(p),false);
+  p.near=0;
+  assert.equal(skip(p),false);
+});
+
 test("闭眼稳定后复用面部绘制，呼吸与鱼鳍继续变化，睁眼或泪滴立刻刷新",()=>{
   const track=createPerformance(), skip=closedFaceCache();
   for(let i=0;i<360;i++) skip(track.step("embrace",1000/60).pose);

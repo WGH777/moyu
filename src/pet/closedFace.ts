@@ -23,15 +23,19 @@ export function createNaturalBlink() {
 
 // Only the face canvas can be reused. The fins, bell and breathing keep
 // moving. When both lids are closed neither gaze nor blinks affect the image.
-export function closedFaceCache() {
+export function closedFaceCache(scale = 1) {
   let previous:Pose|undefined;
+  // Keep full-resolution rendering exact. On small canvases accumulate
+  // jaw motion against the last painted pose, including a final closure.
+  const tolerance = scale < 1 ? .35 / scale : 0;
   return (p:Pose) => {
     if (p.far!==0 || p.near!==0 || p.tears!==0 || p.star!==0 || p.spiral!==0) {
       previous=undefined;
       return false;
     }
     if (previous && previous.arch===p.arch && previous.brow===p.brow
-      && previous.blush===p.blush && previous.width===p.width && previous.gape===p.gape
+      && previous.blush===p.blush && previous.width===p.width
+      && (previous.gape===p.gape || (p.gape>0 && previous.gape>0 && Math.abs(p.gape-previous.gape)<tolerance))
       && previous.bend===p.bend && previous.pout===p.pout) return true;
     // The animation engine updates a single mutable Pose.
     previous={...p};
