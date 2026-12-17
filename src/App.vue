@@ -22,7 +22,7 @@ const native = isTauri();
 const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
 const { profile, stored, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
-  quiet, approach, touch, say, express, reward, feed: offerMeal, chime, stroke, tap, tickle, resetRhythm, toggleSound } = useCompanion(current);
+  quiet, approach, touch, say, express, reward, feed: offerMeal, chime, stroke, tap, tickle, resetRhythm, toggleSound } = useCompanion(current, native);
 const { onPointerDown, cancelWindowDrag } = useWindowDrag(tapFish, () => {
   if (!paused.value) desktop.warn("拖动未成功，请松开鼠标后再试一次");
 }, resetRhythm);

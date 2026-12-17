@@ -7,14 +7,29 @@ import { listen } from "../src/pet/listening.ts";
 
 // Mount the same Vue lifecycle and watchers with a deterministic foreground
 // clock, a write spy and a minimal host node. No WebView or OS is simulated.
-function mount(t) {
+function mount(t, desktop=false) {
   const writes=[];
-  let ms=0, tick, pet;
+  let ms=0, tick, pet, calls=0, firstDue;
   const clock=new EventTarget();
   const current=shallowRef(Object.assign(new EventTarget(),{
     document:clock,
-    setInterval(fn) { tick=fn;return 1; },
+    setInterval(fn, delay) {
+      assert.equal(tick,undefined,"duplicate companion timer");
+      assert.equal(delay,200);
+      tick=()=>{calls++;fn();};
+      return 1;
+    },
     clearInterval() { tick=undefined; },
+    setTimeout(fn, delay) {
+      assert.equal(tick,undefined,"duplicate companion timer");
+      firstDue=ms+delay;
+      tick=()=>{
+        if(ms<firstDue)return;
+        tick=undefined;firstDue=undefined;calls++;fn();
+      };
+      return 2;
+    },
+    clearTimeout() { firstDue=undefined;tick=undefined; },
   }));
   function stub(key,value) {
     const old=Object.getOwnPropertyDescriptor(globalThis,key);
@@ -31,12 +46,129 @@ function mount(t) {
     pet.hideLines = inject(hideLinesKey);
     return () => h("div");
   } };
-  const app=renderer.createApp({setup(){pet=useCompanion(current);return ()=>h(settings);}});
+  const app=renderer.createApp({setup(){pet=useCompanion(current,desktop);return ()=>h(settings);}});
   app.mount({});
-  t.after(()=>app.unmount());
+  t.after(()=>{app.unmount();assert.equal(tick,undefined);});
   function hidden(value){clock.hidden=value;clock.dispatchEvent(new Event("visibilitychange"));}
-  return { pet, writes, hidden, blur:()=>current.value.dispatchEvent(new Event("blur")), advance(delta){ ms+=delta;tick?.(); } };
+  return { pet, writes, hidden, polling:()=>!!tick, calls:()=>calls, firstDue:()=>firstDue,
+    blur:()=>current.value.dispatchEvent(new Event("blur")), advance(delta){ ms+=delta;tick?.(); } };
 }
+
+test("两次状态检查之间被叫醒，立即回应并按原来时间收尾，挂起可取消等待",t=>{
+  const {pet,advance,firstDue,polling,hidden}=mount(t,true);
+  advance(92000);
+  advance(50);
+  pet.stroke();
+  assert.equal(pet.actingFace.value,"snug");
+  assert.equal(firstDue(),92200);
+  advance(150);
+  for(let i=0;i<3;i++) advance(200);
+  assert.equal(pet.actingFace.value,"snug");
+  advance(200);
+  assert.equal(pet.actingFace.value,"normal");
+  pet.say("");pet.resting.value=true;
+  advance(600);
+  assert.equal(polling(),false);
+  advance(75.5);
+  pet.touch();
+  assert.equal(firstDue(),93800);
+  hidden(true);
+  assert.equal(polling(),false);
+  advance(50000);hidden(false);
+  assert.ok(polling());
+  assert.equal(firstDue(),undefined);
+});
+
+test("桌宠自动入睡后停止状态检查，切窗和暂停不误唤醒，轻抚能再次启动",t=>{
+  const {pet,advance,hidden,polling,calls}=mount(t,true);
+  advance(42000);
+  assert.equal(pet.actingFace.value,"puzzled");
+  advance(47600);
+  assert.equal(pet.actingFace.value,"yawn");
+  assert.ok(polling());
+  advance(2400);
+  assert.ok(pet.asleep.value);
+  const before=calls();
+  for(let i=0;i<1500;i++) advance(200);
+  assert.equal(calls()-before,0);
+  hidden(true);advance(60000);hidden(false);
+  pet.paused.value=true;advance(60000);pet.paused.value=false;
+  assert.ok(!polling() && pet.asleep.value);
+  pet.stroke();
+  assert.ok(polling());
+  assert.equal(pet.actingFace.value,"snug");
+  advance(1000);
+  assert.equal(pet.actingFace.value,"normal");
+  advance(91000);
+  assert.ok(pet.asleep.value && !polling());
+});
+
+test("桌宠喂完就小憩，鱼粮与奖励按时消失，唤醒后仍会回应轻点",t=>{
+  const {pet,advance,polling}=mount(t,true);
+  pet.feed();
+  pet.say("");pet.resting.value=true;
+  assert.ok(polling() && pet.meal.value);
+  advance(1200);
+  assert.equal(pet.meal.value,false);
+  assert.ok(polling() && pet.gain.value===3);
+  advance(300);
+  assert.equal(pet.gain.value,0);
+  assert.equal(polling(),false);
+  pet.tap();
+  assert.ok(polling() && !pet.asleep.value);
+  assert.equal(pet.actingFace.value,"wink");
+  advance(1400);
+  assert.equal(pet.actingFace.value,"normal");
+});
+
+test("桌宠减少动态时可静止，提示、对话和暂停恢复仍按前台时间结束",t=>{
+  const {pet,advance,polling,hidden}=mount(t,true);
+  pet.profile.quiet=true;
+  assert.equal(polling(),false);
+  pet.say("操作提示","normal",1000);
+  assert.ok(polling());
+  advance(500);
+  hidden(true);advance(20000);
+  assert.equal(polling(),false);
+  hidden(false);
+  assert.equal(pet.speech.value,"操作提示");
+  advance(500);
+  assert.equal(pet.speech.value,"");
+  assert.equal(polling(),false);
+  pet.accompany("listen");
+  advance(5600);
+  assert.ok(!polling() && pet.listening.value);
+  pet.accompany("comfort");
+  assert.equal(pet.actingFace.value,"tender");
+  pet.accompany();
+  assert.ok(polling());
+  advance(24000);
+  assert.equal(pet.actingFace.value,"normal");
+  assert.equal(polling(),false);
+  pet.paused.value=true;
+  pet.profile.quiet=false;
+  assert.equal(polling(),false);
+  pet.paused.value=false;
+  assert.ok(polling());
+});
+
+test("桌宠长时间倾听进入稳定姿势后停止检查，下一句话重新开始计时",t=>{
+  const {pet,advance,polling}=mount(t,true);
+  pet.accompany("comfort");
+  advance(5200);
+  assert.equal(pet.actingFace.value,"still");
+  advance(200);
+  assert.equal(pet.actingFace.value,"attentive");
+  assert.equal(polling(),false);
+  pet.accompany("celebrate");
+  assert.ok(polling());
+  advance(500);
+  assert.equal(pet.actingFace.value,"joy");
+  pet.accompany();
+  advance(24000);
+  assert.equal(pet.actingFace.value,"normal");
+  assert.ok(polling());
+});
 
 test("倾听、静默和退出不写存档、不加分，随后普通喂食只写白名单",async t=>{
   const {pet,writes,advance}=mount(t);

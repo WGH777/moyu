@@ -18,9 +18,10 @@ export const stories: Record<Expression, string> = {
   smug: "今天的摸鱼冠军！", startled: "哎呀，好快！", yawn: "哈啊～一起歇一歇？", sleep: "呼噜…咕噜…",
 };
 export const holdMs = 220;
+export const blinkDurationMs = 350;
 export function blinkAt(ms: number) {
   // Open hold, upper lid sweep, closed hold and a slower return.
-  if (ms < 120 || ms >= 350) return 1;
+  if (ms < 120 || ms >= blinkDurationMs) return 1;
   if (ms >= 175 && ms <= 250) return 0;
   const t = ms < 175 ? (175 - ms) / 55 : (ms - 250) / 100;
   return t * t * (3 - 2 * t);

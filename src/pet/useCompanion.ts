@@ -9,7 +9,7 @@ import type { Reaction } from "../components/experiments/layeredMotion";
 
 export const hideLinesKey: InjectionKey<Ref<boolean>> = Symbol("hideLines");
 
-export function useCompanion(current: ComputedRef<Window>) {
+export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   const stored = ref(true);
   function read() {
     try { return localStorage.getItem(storageKey); }
@@ -54,6 +54,7 @@ export function useCompanion(current: ComputedRef<Window>) {
   const clock = createPlayClock();
   const rhythm = createTapRhythm();
   const company = ref<PerformanceCue>();
+  const reactionEndMs = 5400;
   const reactionAge = ref(0);
   const listening = computed(() => !!company.value);
   const actingFace = computed(() => company.value
@@ -102,7 +103,6 @@ export function useCompanion(current: ComputedRef<Window>) {
     nextHello = now + 120000;
     say(greetingsText[greetings++ % greetingsText.length], "wink", 2200);
   }
-  let timer = 0;
   let context: AudioContext | undefined;
   let lastNote = -Infinity;
   function chime(hz = 670) {
@@ -214,7 +214,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     if (current.value.document.hidden || paused.value) return;
     const now = clock.now();
     if (listening.value) {
-      reactionAge.value = Math.min(5400, now-reactedAt);
+      reactionAge.value = Math.min(reactionEndMs, now-reactedAt);
       return;
     }
     if (settling.value) {
@@ -228,18 +228,48 @@ export function useCompanion(current: ComputedRef<Window>) {
     if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput, moment.value, freshMeal, skipGesture);
     else auto.value = "normal";
   }
+  // Only the companion state timer can stop here. Rendering and input
+  // remain live. Never freeze the foreground clock or strand a timed cue.
+  const needsTimer = computed(() => {
+    if (!desktop) return true;
+    if (listening.value) return reactionAge.value < reactionEndMs;
+    if (!quiet.value && !asleep.value) return true;
+    return !!(settling.value || meal.value || gain.value || line.value || shown.value !== "normal");
+  });
+  const checkMs = 200;
+  let origin = 0;
+  let cancelTimer: (() => void) | undefined;
+  function stopTimer() {
+    cancelTimer?.();
+    cancelTimer = undefined;
+  }
+  function syncTimer() {
+    const host = current.value;
+    if (paused.value || host.document.hidden || !needsTimer.value) return stopTimer();
+    if (cancelTimer) return;
+    function start() {
+      const id = host.setInterval(advance, checkMs);
+      cancelTimer = () => host.clearInterval(id);
+    }
+    // Touch responds immediately. Resume checks on the original cadence so
+    // waking between ticks doesn't extend the smile or the following kiss.
+    const offset = desktop ? (clock.now() - origin) % checkMs : 0;
+    if (offset < 1) return start();
+    const id = host.setTimeout(() => { start(); advance(); }, checkMs - offset);
+    cancelTimer = () => host.clearTimeout(id);
+  }
+  if (desktop) watch(needsTimer, syncTimer, { flush: "sync" });
   function visibility() {
     const stop = paused.value || current.value.document.hidden;
     clock.freeze(stop);
     if (stop) {
       leave();
       rhythm.reset();
-      current.value.clearInterval(timer);
-      timer = 0;
     } else {
+      if (!cancelTimer) origin = clock.now();
       advance();
-      if (!timer) timer = current.value.setInterval(advance, 200);
     }
+    syncTimer();
   }
   watch(paused, visibility, { flush: "sync" });
   watch(quiet, enabled => {
@@ -261,8 +291,7 @@ export function useCompanion(current: ComputedRef<Window>) {
     target.document.addEventListener("visibilitychange", visibility);
   }
   function detach(target: Window) {
-    target.clearInterval(timer);
-    timer = 0;
+    stopTimer();
     rhythm.reset();
     leave();
     target.removeEventListener("blur", leave);

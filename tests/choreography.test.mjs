@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { createDrawClock, createPerformance, joints } from "../src/pet/choreography.ts";
+import { createDrawClock, createPerformance, desktopIdle, joints } from "../src/pet/choreography.ts";
 import { createLayeredMotion } from "../src/components/experiments/layeredMotion.ts";
 import { createNaturalBlink } from "../src/pet/closedFace.ts";
 import { expressions, blinkAt } from "../src/pet/life.ts";
@@ -47,6 +47,27 @@ test("自然眨眼有半闭、闭合和睁开，眨单眼时另一只眼保持�
   const wink = play(track,"wink",400);
   assert.ok(wink.far > .99 && wink.near < .02);
   assert.ok(play(track,"wink",800).near > .98);
+});
+
+test("自然眨眼从准备到完全睁眼按屏幕刷新，打断和重置均解除唤醒", () => {
+  const blink = createNaturalBlink(), clock = createDrawClock();
+  assert.equal(blink.active,false);
+  clock.step(0,true);
+  blink.request("normal");
+  for (let t=10; t<=350; t+=10) {
+    assert.equal(blink.active,true);
+    const dt = clock.step(t,!blink.active);
+    assert.equal(dt,10);
+    assert.equal(blink.step("normal",dt),blinkAt(t));
+  }
+  assert.equal(blink.active,false);
+  assert.equal(clock.step(360,!blink.active),undefined);
+  blink.request("normal");
+  blink.step("wink",20);
+  assert.equal(blink.active,false);
+  blink.request("normal");
+  blink.reset();
+  assert.equal(blink.active,false);
 });
 
 test("单眼示意时自然眨眼不盖住另一只眼", () => {
@@ -141,7 +162,41 @@ test("打哈欠时合眼张小圆口，与大笑区分，犯困到入睡的鳍�
   }
 });
 
-test("仅熟睡稳定后降低绘制频率，呼吸不变慢，唤醒后的第一帧即响应", () => {
+test("桌面表情和视线都稳定后才减少绘制，新输入和主动表情优先", () => {
+  assert.ok(desktopIdle("normal",1251,1801));
+  assert.ok(desktopIdle("normal",1300,Infinity));
+  for (const face of [...expressions,"echo","inspectBell","attentive","tender","still","nod","embrace"])
+    assert.ok(!desktopIdle(face,5000,5000),face);
+  for (const [calm,away] of [[1250,3000],[3000,1800],[5000,-1],[0,Infinity],[5000,0]])
+    assert.ok(!desktopIdle("normal",calm,away));
+});
+
+test("桌面安静待机十秒的呼吸与摆尾相位不变，抚摸立即接管且连续十秒不漏帧", () => {
+  for (const hz of [20,30,60,75,90,120,144,165,240]) {
+    const clock = createDrawClock(), track = createPerformance(), motion = createLayeredMotion();
+    const frame = 1000 / hz;
+    let draws = 0;
+    for (let i=0; i<=hz*10; i++) {
+      const now = i*frame;
+      const dt = clock.step(now,desktopIdle("normal",2000+now,Infinity));
+      if (dt===undefined) continue;
+      const {phase} = track.step("normal",dt);
+      assert.ok(Math.abs(phase-now)<1e-7);
+      if (i) draws++;
+    }
+    assert.equal(draws,Math.min(hz,30)*10);
+    for (let i=1; i<=hz*10; i++) {
+      const now = 10000+i*frame;
+      motion.move(120+Math.sin(i*frame/300)*55,120,now);
+      const dt = clock.step(now,desktopIdle("normal",i===1 ? 12000 : 0,0));
+      assert.ok(Math.abs(dt-frame)<1e-7);
+      const input = motion.step(now,dt);
+      if (i>3) assert.equal(input.mood,"content");
+    }
+  }
+});
+
+test("熟睡稳定后降低绘制频率，呼吸不变慢，唤醒后的第一帧即响应", () => {
   for (const hz of [20,30,60,90,120,144,165]) {
     const clock = createDrawClock(), track = createPerformance();
     const interval = 1000/hz;
