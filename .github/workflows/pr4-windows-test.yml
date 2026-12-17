@@ -17,8 +17,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $baseline = '69920e5900f41ef70ca6a7d59d41179af54e3533'
-          $candidate = '28fea7c3e1b263794183b8b6168e10dc7f91cc54'
+          $baseline = '2b618572d5857db907eef2bfb9c8696c75e2f1b1'
+          $candidate = '36a9eb198435c85acc3b0c97f0163e22270f5aa1'
           $target = 'x86_64-pc-windows-msvc'
           if ($env:ImageOS -cne 'win22' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Unexpected runner' }
           Write-Host "Image $env:ImageOS $env:ImageVersion $env:RUNNER_ARCH"
