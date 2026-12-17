@@ -157,3 +157,121 @@ test("睡眠、进食或菜单只暂停游动，松开鱼身后仍能回正", ()
   assert.equal(rest.size,start.size);
   assert.ok(rest.turn < .001 && Math.abs(rest.pitch) < .001);
 });
+
+function dragAcross(hz, speed, direction = 1, seconds = 1.5) {
+  const rig = createLayeredMotion(), track = createPerformance(), dt = 1000/hz;
+  const samples = [];
+  function frame(t, allow = true) {
+    const input = rig.step(t, dt, allow);
+    const face = input.nuzzle ? "nuzzle" : input.mood === "content" ? "snug" : "normal";
+    const {pose, phase} = track.step(face, dt, false, false, input);
+    return {input, body:joints(pose, phase, input), face:{...pose}};
+  }
+  for (let i = 0; i <= hz*seconds; i++) {
+    const distance = i*speed/hz % 216;
+    rig.move(128 + direction*(54 - Math.abs(distance - 108)), 130, i*dt);
+    samples.push(frame(i*dt));
+  }
+  return {rig, frame, samples};
+}
+
+test("相同路径，轻抚闭眼微笑，快抚笑开嘴，侧身与尾拍更明显", () => {
+  const range = (samples, key) => {
+    const values = samples.map(s => s.body[key]);
+    return Math.max(...values)-Math.min(...values);
+  };
+  for (const hz of rates) {
+    const slow = dragAcross(hz,72,1,2).samples.slice(hz);
+    const quick = dragAcross(hz,600,1,2).samples.slice(hz);
+    assert.ok(slow.every(s=>s.face.near<.01 && s.face.gape<1 && s.face.bend>20));
+    assert.ok(quick.every(s=>s.face.gape>22 && s.input.mood==="content"));
+    assert.ok(range(quick,"shift")>range(slow,"shift")*1.35);
+    assert.ok(range(quick,"tail")>range(slow,"tail")*1.2);
+    assert.ok(quick.every(s=>Math.abs(s.body.shift)<45));
+  }
+});
+
+test("换向先转身再带动尾根，停手时保留惯性", () => {
+  for (const hz of rates) {
+    const {samples,rig,frame} = dragAcross(hz,216,1,1);
+    // Both runs have the same swim beat. Subtract them to isolate the
+    // steering response even when a tail beat opposes the new direction.
+    const mirror = dragAcross(hz,216,-1,1).samples.slice(hz/2);
+    const reversal = samples.slice(hz/2);
+    const cross = reversal.findIndex(s=>s.body.shift < 0);
+    assert.ok(cross>0 && cross*1000/hz<140);
+    const steering = reversal.map((s,i)=>(s.body.tail-mirror[i].body.tail)/2);
+    const lag = (steering.findIndex(x=>x>0)-cross)*1000/hz;
+    assert.ok(lag>=60 && lag<=150);
+    assert.ok(steering[cross]<-1.5 && steering.at(-1)>2.5);
+    const end = samples.at(-1).body;
+    rig.release();
+    const coast = frame(1000+1000/hz).body;
+    assert.ok(coast.shift<0 && coast.shift>end.shift);
+    for (let i=1;i<=hz*3;i++) frame(1000+1000*i/hz);
+    assert.ok(frame(4100).input.settled);
+  }
+});
+
+test("轻抚停留后只回蹭一次，先看手再贴近，左右方向对称，随后回正", () => {
+  for (const hz of rates) for (const side of [-1,1]) {
+    const {frame} = dragAcross(hz,72,side);
+    const look = [];
+    for(let i=1;i<=hz*4;i++)look.push(frame(1500+i*1000/hz));
+    const at = sec => look[Math.round(sec*hz)-1];
+    assert.equal(look.filter((v,i)=>v.input.nuzzle&&!look[i-1]?.input.nuzzle).length,1);
+    assert.ok(!at(.16).input.nuzzle && at(.35).input.nuzzle);
+    assert.ok(at(.45).face.near > .6);
+    assert.ok(at(.95).face.near < .23 && at(.95).face.blush > .5);
+    assert.ok(at(.95).body.shift*side>28 && Math.abs(at(.45).body.shift)<18);
+    assert.ok(at(1.1).body.shift*side>18);
+    assert.ok(!at(1.7).input.nuzzle && Math.abs(at(2.3).body.shift)<.1);
+    assert.ok(at(3.8).input.settled);
+  }
+});
+
+test("短划、抖动、快扫、离开、拖动、其他表情和长断流不触发回蹭", () => {
+  for(const [speed,seconds,interrupt] of [[70,.5],[10,1.5],[600,1.5],[1100,1.5],[72,1.5,"leave"],
+    [72,1.5,"release"],[72,1.5,"other"],[72,1.5,"late"]]){
+    const {rig,frame}=dragAcross(60,speed,1,seconds);
+    if(interrupt==="leave")rig.leave();
+    if(interrupt==="release")rig.release();
+    for(let age=interrupt==="late"?800:10;age<=2000;age+=10){
+      const allow=interrupt!=="other"||age>300;
+      assert.ok(!frame(seconds*1000+age,allow).input.nuzzle);
+    }
+  }
+});
+
+test("回蹭中重新抚摸立即接管，短时连续停留不重复讨摸",()=>{
+  const {rig,frame}=dragAcross(60,72);
+  for(let t=1510;t<=2330;t+=10)frame(t);
+  const peak=frame(2340);
+  assert.ok(peak.input.nuzzle);
+  rig.move(180,130,2350);
+  rig.move(177,130,2370);
+  const takeover=frame(2370);
+  assert.equal(takeover.input.mood,"content");
+  assert.ok(!takeover.input.nuzzle && Math.abs(takeover.body.shift-peak.body.shift)<6);
+  for(let t=2380;t<=5000;t+=10){
+    if(t<3700)rig.move(177-(t-2370)*.07,130,t);
+    assert.ok(!frame(t).input.nuzzle);
+  }
+});
+
+test("停在鱼身上方时向上蹭，停在下方时低头，手动动作可以打断且不补演",()=>{
+  for(const sign of [-1,1]){
+    const rig=createLayeredMotion(),track=createPerformance();
+    for(let t=0;t<=2900;t+=10){
+      if(t<=1500)rig.move(125,133+sign*40*(t/750-1),t);
+      const input=rig.step(t,10,t!==2480);
+      const face=input.nuzzle?"nuzzle":input.mood==="content"?"snug":"normal";
+      const {pose}=track.step(face,10,false,false,input);
+      if(t===2450){
+        assert.ok(input.nuzzle);
+        assert.ok(pose.lift*sign < -15);
+      }
+      if(t>=2480)assert.ok(!input.nuzzle);
+    }
+  }
+});

@@ -11,6 +11,9 @@ export function createLayeredMotion() {
   let stroke = -Infinity;
   let surprise = -Infinity;
   let swept = false;
+  let began: number | undefined;
+  let travel = 0;
+  let nuzzling = false, nextNuzzle = 0;
   let speed = 0;
   let direction = 0;
   let vertical = 0;
@@ -41,7 +44,12 @@ export function createLayeredMotion() {
     // Accumulate small moves instead of treating high-frequency input as stillness.
     if (before && at - before.at < 8) return;
     sample = { x, y, at };
-    if (!before || at - before.at > HOLD_MS) return;
+    if (!before || at - before.at > HOLD_MS) {
+      stroke = -Infinity;
+      began = undefined;
+      nuzzling = false;
+      return;
+    }
     const dx = x - before.x;
     const dy = y - before.y;
     const distance = Math.hypot(dx, dy);
@@ -56,7 +64,13 @@ export function createLayeredMotion() {
     vertical = -dy / distance;
     // Only the first fast pass in a stroke is unexpected. A pass during
     // cooldown is familiar too, so don't startle halfway through it later.
-    if (at - stroke >= HOLD_MS) swept = false;
+    if (at - stroke >= HOLD_MS) {
+      swept = false;
+      began = before.at;
+      travel = 0;
+    }
+    travel += distance;
+    nuzzling = false;
     if (velocity >= 900 && !swept) {
       swept = true;
       if (at - surprise > 1000) surprise = at;
@@ -70,6 +84,8 @@ export function createLayeredMotion() {
     // startle finish even after the pointer leaves, without extending petting.
     sample = undefined;
     stroke = -Infinity;
+    began = undefined;
+    nuzzling = false;
     gazeX = gazeY = 0;
   }
 
@@ -78,11 +94,24 @@ export function createLayeredMotion() {
     surprise = -Infinity;
   }
 
-  function step(now: number, dt: number) {
+  function step(now: number, dt: number, allowNuzzle = true) {
     const elapsed = Math.min(60, Math.max(dt, 0));
     const active = now - stroke < HOLD_MS;
     const startled = now - surprise < 300;
     const mood: Reaction = startled ? "surprised" : active ? "content" : sample ? "curious" : "relaxed";
+    // One invitation after a sustained gentle stroke, only while the hand
+    // stays on the fish. Consume the pause even if another action takes priority.
+    const pause = now - stroke - HOLD_MS;
+    if (!active && sample && began !== undefined) {
+      const duration = stroke - began;
+      if (allowNuzzle && !swept && pause < 150 && now >= nextNuzzle &&
+        duration >= 1000 && travel >= 36 && travel * 1000 <= 280 * duration) {
+        nuzzling = true;
+        nextNuzzle = now + 12000;
+      }
+      began = undefined;
+    }
+    if (!allowNuzzle || pause >= 1300) nuzzling = false;
     const follow = (from: number, to: number, time: number) =>
       from + (to - from) * (1 - Math.exp(-elapsed / time));
 
@@ -90,20 +119,21 @@ export function createLayeredMotion() {
     const response = active ? 95 : 260;
     energy = follow(energy, strength, response);
     rise = follow(rise, vertical * strength, response);
-    turn = follow(turn, active ? direction * speed : 0, 130);
+    turn = follow(turn, active ? direction * speed : 0, active ? 82 : 160);
     phase += elapsed * (0.005 + energy * 0.008);
     // Fins lead the turn. The tail follows later, with a shorter kick on fast sweeps.
     const kick = startled ? 9 * Math.sin((now - surprise) * Math.PI / 300) : 0;
     left = follow(left, 7 * turn + 12 * energy * Math.sin(phase + 0.6) - kick, 65);
     right = follow(right, 6 * turn - 11 * energy * Math.sin(phase - 0.4) + kick, 80);
-    tail = follow(tail, -6 * turn + 13 * energy * Math.sin(phase - 1.1) + kick, 120);
+    tail = follow(tail, -12 * turn + 16 * energy * Math.sin(phase - 1.1) + kick, 120);
     lookX = follow(lookX, gazeX * 3.5, 90);
     lookY = follow(lookY, gazeY * 2.5, 105);
     lids = follow(lids, startled ? 1.12 : 1 - 0.48 * energy, 100);
-    const settled = !active && !startled && energy < 0.001 && Math.abs(rise) < 0.001 && Math.abs(turn) < 0.001
+    const settled = !active && !startled && !nuzzling && energy < 0.001 && Math.abs(rise) < 0.001 && Math.abs(turn) < 0.001
       && Math.abs(lookX - gazeX * 3.5) < 0.01 && Math.abs(lookY - gazeY * 2.5) < 0.01
       && Math.abs(lids - 1) < 0.002 && Math.max(Math.abs(left), Math.abs(right), Math.abs(tail)) < 0.03;
-    return { mood, left, right, tail, lookX, lookY, lids, settled, energy, turn, rise };
+    return { mood, left, right, tail, lookX, lookY, lids, settled, energy, turn, rise,
+      beat: energy * Math.sin(phase), nuzzle: nuzzling };
   }
 
   return { move, leave, release, glance, step };

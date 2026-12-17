@@ -84,8 +84,8 @@ test("单眼示意时自然眨眼不盖住另一只眼", () => {
   }
 });
 
-test("眨单眼、害羞偷看和找铃铛不补眨，已经开始闭合的眼睛平滑睁开", () => {
-  for (const face of ["wink", "shy", "inspectBell"]) {
+test("眨单眼、害羞偷看、找铃铛和回蹭不补眨，已经开始闭合的眼睛平滑睁开", () => {
+  for (const face of ["wink", "shy", "inspectBell", "nuzzle"]) {
     const blink = createNaturalBlink();
     blink.request(face);
     assert.equal(blink.step("normal", 200), 1);

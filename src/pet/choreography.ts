@@ -1,7 +1,7 @@
 import type { IdleFace } from "./life";
 import type { createLayeredMotion } from "../components/experiments/layeredMotion";
 
-export type ActingFace = IdleFace | "attentive" | "tender" | "still" | "nod" | "embrace";
+export type ActingFace = IdleFace | "attentive" | "tender" | "still" | "nod" | "embrace" | "nuzzle";
 export type Stroke = ReturnType<ReturnType<typeof createLayeredMotion>["step"]>;
 
 // Artwork units. Positive bend lifts both mouth corners. The two lids can lead
@@ -9,12 +9,13 @@ export type Stroke = ReturnType<ReturnType<typeof createLayeredMotion>["step"]>;
 const neutral = {
   far: 1, near: 1, arch: 1, brow: 0, glance: 0, blush: 0, peer: 0, glint: 0,
   width: 35, gape: 76, bend: 14, pout: 0, star: 0, tears: 0, spiral: 0,
-  roll: 0, lift: 0, fan: 0, slow: 0, squash: 0, curl: 0,
+  roll: 0, lift: 0, shift: 0, fan: 0, slow: 0, squash: 0, curl: 0,
 };
 export type Pose = typeof neutral;
 const keys = Object.keys(neutral) as (keyof Pose)[];
 const poses: Record<ActingFace, Partial<Pose>> = {
   normal: {},
+  nuzzle: {},
   inspectBell: {},
   echo: {},
   attentive: { near:1.02, far:1, roll:-4, width:26, gape:17, bend:7, fan:3, lift:13, slow:.26 },
@@ -51,7 +52,10 @@ function curve(t: number, points: readonly number[]) {
 
 // The 4×4 sheet supplies beats in ms, never a fixed render rate.
 const paddle = [0, 0, 360, 1, 670, -.86, 1010, -.37, 1350, 0];
-const nuzzle = [0, 0, 140, 1, 340, .13, 500, 1, 700, 0];
+const smileBeat = [0, 0, 140, 1, 340, .13, 500, 1, 700, 0];
+const reachHand = [0,0,175,0,540,1,745,.94,935,.55,1230,0];
+const cheek = [0,0,315,0,585,1,760,1,1130,0];
+const paddleIn = [0,0,240,1,590,-.4,825,.25,1160,0];
 const yawn = [0, .12, 780, 1, 1380, .94, 2250, .05];
 const bites = [0, 0, 310, 0, 435, 1, 575, 0, 735, 1, 875, 0, 1035, 1, 1200, 0];
 const bounce = [0, 0, 120, -25, 340, 55, 620, -9, 840, 27, 1170, 0];
@@ -84,9 +88,27 @@ const echoBlush = [0,0,620,.5,1440,1,1800,.9,2200,0];
 const echoGlance = [0,0,520,0,680,-12,830,-12,1040,0,1570,0,1810,9,2180,0];
 const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period);
 
-function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
+function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace, input?: Stroke) {
   Object.assign(p, neutral, poses[face]);
   switch (face) {
+    case "nuzzle": {
+      // Look up, paddle towards the hand, then rest the cheek against it.
+      const reach = curve(ms, reachHand);
+      const close = curve(ms, cheek);
+      const x = (input?.lookX ?? 0) / 3.5, y = (input?.lookY ?? 0) / 2.5;
+      p.shift = 62 * x * reach;
+      p.lift = (14 - 62 * y) * reach;
+      p.roll = -9 * x * reach;
+      p.fan = 10 * curve(ms, paddleIn);
+      p.curl = .28 * close;
+      p.near = 1 - close;
+      p.far = 1 - curve(ms - 48, cheek);
+      p.blush = .88 * reach;
+      p.width += 12 * close;
+      p.bend += 18 * close;
+      p.gape *= (1 - close) * (1 - .88 * reach);
+      break;
+    }
     case "echo": {
       // Two quick answers, a shy glance, then a second pair. The fins
       // open just before each nod and the lids follow a little later.
@@ -182,8 +204,14 @@ function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace) {
     }
     case "snug":
       if (ms < 130) { p.far = p.near = .76; p.lift = -7; }
-      else {
-        const lean = curve((ms - 130) % 700, nuzzle);
+      else if (input?.mood === "content") {
+        // The hand supplies the rhythm. Keep a soft closed smile at low
+        // speed, then open the jaw as each stroke picks up momentum.
+        p.gape = 48 * Math.min(1, Math.max(0, (input.energy - .53) / .34));
+        p.roll = 1.5;
+        p.lift = 14;
+      } else {
+        const lean = curve((ms - 130) % 700, smileBeat);
         p.roll += 3 * lean;
         p.lift += 32 * lean;
         p.fan += 4 * lean;
@@ -290,13 +318,13 @@ export function createPerformance() {
   let elapsed = 0, phase = 0, clock = 0, eatingMs = 0;
   for (const key of keys) speed[key] = 0;
 
-  function integrate(face: ActingFace, dt: number, still: boolean, eating: boolean) {
+  function integrate(face: ActingFace, dt: number, still: boolean, eating: boolean, input?: Stroke) {
     // A pose change without elapsed time must preserve the spring exactly.
     if (dt === 0 && !still) return;
     elapsed += dt;
     clock += dt;
     if (still) Object.assign(target, neutral, poses[face]);
-    else direct(target, face, elapsed, from);
+    else direct(target, face, elapsed, from, input);
     eatingMs = eating ? eatingMs + dt : 0;
     if (eating && !still && face === "star") {
       // Three crumbs arrive 300 ms apart. Anticipate each one and close
@@ -329,13 +357,13 @@ export function createPerformance() {
     phase += dt * (1 - .65 * pose.slow);
   }
 
-  function step(face: ActingFace, delta: number, still = false, eating = false) {
+  function step(face: ActingFace, delta: number, still = false, eating = false, input?: Stroke) {
     if (face !== current) { from = current; current = face; elapsed = 0; }
     // Keep gesture duration on a slow display. Substeps only advance the rig,
     // never redraw skipped frames. Discard long stalls after suspension.
     const dt = still ? 0 : delta > 1500 ? 50 : Math.max(0, delta);
     const steps = Math.max(1, Math.ceil(dt / 17));
-    for (let i = 0; i < steps; i++) integrate(face, dt / steps, still, eating);
+    for (let i = 0; i < steps; i++) integrate(face, dt / steps, still, eating, input);
     return { pose, phase, clock };
   }
   return { step };
@@ -347,14 +375,15 @@ export function joints(p: Pose, phase: number, input: Stroke) {
   const fan = p.fan + 3.9 * stroke(0);
   // Trade the small horizontal nuzzle for a signed vertical follow.
   // Both signals share the same envelope, so |rise| never exceeds energy.
-  const nuzzleLift = 18 * (input.energy - Math.abs(input.rise)) + 38 * input.rise;
+  const nuzzleLift = 18 * (input.energy - Math.abs(input.rise)) + 46 * input.rise;
   return {
     left: input.left * .72 + fan - p.curl*21,
     right: input.right * .65 - (p.fan + 4.6 * stroke(104)) + p.curl*25,
     dorsal: -input.tail * .2 + 1.9 * wave(phase - 80, 2700) + .2 * fan,
     tail: input.tail * .55 + p.curl*6 + 3.6 * wave(phase - 215, 2700) - 1.9 * stroke(260),
-    roll: input.turn * 4 + p.roll + .9 * wave(phase, 2700),
-    lift: nuzzleLift + p.lift + 7 * breath,
-    stretch: .009 * breath + p.squash,
+    shift: input.turn * 42 + p.shift,
+    roll: input.turn * 7 + 1.8 * input.beat + p.roll + .9 * wave(phase, 2700),
+    lift: nuzzleLift + 12 * input.beat + p.lift + 7 * breath,
+    stretch: .009 * breath + p.squash + .014 * input.beat,
   };
 }

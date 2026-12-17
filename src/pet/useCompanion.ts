@@ -25,7 +25,9 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   let freshMeal = false;
   let skipGesture = false;
   const reaction = ref<Reaction>("relaxed");
-  const shown = ref<Face>("normal");
+  // A smile earned by stroking may yield to a sudden sweep. A face the
+  // user chose explicitly keeps its own duration.
+  const shown = ref<Face | "stroke">("normal");
   const resting = ref(false);
   const moment = ref<Moment>("shell");
   const settling = ref<ReturnType<typeof settlingPose>>();
@@ -38,14 +40,19 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   const pref = matchMedia("(prefers-reduced-motion: reduce)");
   const reduced = ref(pref.matches);
   const quiet = computed(() => reduced.value || profile.quiet);
-  const face = computed<IdleFace>(() => resting.value ? "sleep" : shown.value !== "normal" ? shown.value :
-    reaction.value === "surprised" ? "startled" : auto.value);
+  const face = computed<IdleFace>(() => {
+    if (resting.value) return "sleep";
+    if (shown.value !== "normal" && shown.value !== "stroke") return shown.value;
+    if (reaction.value === "surprised") return "startled";
+    return shown.value === "stroke" ? "snug" : auto.value;
+  });
   const asleep = computed(() => face.value === "sleep");
   const speech = computed(() => {
     if (settling.value) return "";
     if (typeof line.value !== "string") return line.value.notice;
     if (hideLines.value) return "";
     if (resting.value) return stories.sleep;
+    if (shown.value === "stroke" && reaction.value === "surprised") return stories.startled;
     if (line.value) return line.value;
     if (reaction.value === "content") return "嗯～就是这里！";
     if (reaction.value === "surprised") return stories.startled;
@@ -135,7 +142,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     auto.value = "normal";
     if (resting.value) resting.value = false;
   }
-  function show(text: string, pose: Face, duration: number) {
+  function show(text: string, pose: Face | "stroke", duration: number) {
     touch();
     shown.value = pose;
     // Unposed lines report window errors. A wink accompanying a greeting
@@ -186,7 +193,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     if (listening.value) return;
     rhythm.reset();
     touch();
-    if (shown.value === "normal") say("嗯～就是这里！", "snug", 950);
+    if (shown.value === "normal") show("嗯～就是这里！", "stroke", 950);
     const { earned } = reward("pet");
     if (earned) chime(490);
   }
@@ -203,7 +210,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   }
   function tickle() {
     if (listening.value || paused.value || meal.value || quiet.value || current.value.document.hidden) return;
-    if (shown.value === "normal" || shown.value === "snug") say("痒痒痒，哈哈！", "joy", 1150);
+    if (shown.value === "normal" || shown.value === "stroke" || shown.value === "snug") say("痒痒痒，哈哈！", "joy", 1150);
   }
   function toggleSound() {
     profile.sound = !profile.sound;
