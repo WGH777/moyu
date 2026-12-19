@@ -52,7 +52,6 @@ usePetRegion(native, swimmer,
   () => desktop.warn("窗口区域恢复失败，可按 Alt + F4 退出"));
 watch(() => panel.value?.covered, desktop.hide, { flush: "sync" });
 const shells = ["晨光", "晚霞", "月夜"];
-const petMotion = computed(() => [actingFace.value, { dragging: dragging.value }]);
 const message = computed(() => {
   if (notice.value) return notice.value;
   if (native && maskError.value) return "团团载入失败，请退出后重试";
@@ -63,9 +62,13 @@ let start: { mode: Gesture; id: number; x: number; y: number; left: number; top:
 let tapIndex = 0;
 let observer: ResizeObserver | undefined;
 let motionQuery: MediaQueryList;
-const openWater = computed(() => !listening.value && !mini.value && !native && !quiet.value && !maskError.value);
+const openWater = computed(() => !listening.value && !mini.value && !popup.value && !native && !quiet.value && !maskError.value);
 const voyage = useSwimming(water, swimmer, spot, openWater, touch, delight);
 const { swimming, sailing, marks, route, replayable } = voyage;
+// A detour can borrow an expression without sending a line, changing the
+// conversation, earning points or postponing the ordinary sleep clock.
+const displayFace = computed(() => actingFace.value === "normal" ? voyage.expression.value : actingFace.value);
+const petMotion = computed(() => [displayFace.value, { dragging: dragging.value }]);
 const wishes = ref(0);
 const circle = ref(false);
 watch(face, next => { if (next !== "kiss") circle.value = false; });
@@ -106,7 +109,7 @@ function navigate(ms: number) {
   if (start) return voyage.step(ms, true);
   if (asleep.value || menu.value || meal.value) return voyage.step(ms, "rest");
   const dozing = face.value === "drowsy" || face.value === "yawn";
-  return voyage.step(ms, dozing ? "doze" : false);
+  return voyage.step(ms, dozing ? "doze" : false, actingFace.value === "normal" || actingFace.value === "wink");
 }
 function holdForInteraction() {
   if (native) cancelWindowDrag();
@@ -127,7 +130,10 @@ function waterDown(e: PointerEvent) {
 function waterMove(e: PointerEvent) {
   if (paused.value || desktop.requested.value) return;
   if (e.buttons || e.pointerType !== "mouse") voyage.steer(e);
-  else fish.value?.notice(e);
+  else {
+    if (!start && !menu.value && !meal.value && !asleep.value) voyage.notice(e);
+    fish.value?.notice(e);
+  }
 }
 
 function place(x = 0, y = 0) {
@@ -177,6 +183,7 @@ function move(e: PointerEvent) {
   else place(start.left + dx, start.top + dy);
 }
 function cancel() {
+  voyage.forgetPointer();
   voyage.cancelInk();
   start = undefined;
   dragging.value = false;
@@ -329,7 +336,9 @@ function blur() {
   if (native && menu.value) close();
 }
 function cancelHiddenDrag() {
-  if (current.value.document.hidden) blur();
+  if (!current.value.document.hidden) return;
+  voyage.forgetPointer();
+  if (native) blur();
 }
 function setupScreen() {
   motionQuery = current.value.matchMedia("(max-width: 480px) and (max-height: 510px)");
@@ -337,14 +346,14 @@ function setupScreen() {
   motionQuery.addEventListener("change", updateLayout);
   current.value.addEventListener("keydown", key);
   current.value.addEventListener("blur", blur);
-  if (native) current.value.document.addEventListener("visibilitychange", cancelHiddenDrag);
+  current.value.document.addEventListener("visibilitychange", cancelHiddenDrag);
   void nextTick(recenter);
 }
 function detach(target: Window) {
   motionQuery?.removeEventListener("change", updateLayout);
   target.removeEventListener("keydown", key);
   target.removeEventListener("blur", blur);
-  if (native) target.document.removeEventListener("visibilitychange", cancelHiddenDrag);
+  target.document.removeEventListener("visibilitychange", cancelHiddenDrag);
 }
 watch(current, (_, previous) => { detach(previous); setupScreen(); }, {flush:"post"});
 onMounted(() => {
@@ -387,7 +396,7 @@ onBeforeUnmount(() => {
         <button v-if="native" aria-label="退出摸鱼" title="退出摸鱼" @click="quit"><Glyph icon="close"/></button>
       </div>
     </header>
-    <div ref="water" class="water" @pointerleave="approach(false)" @pointerdown.capture="approach(false)"
+    <div ref="water" class="water" @pointerleave="approach(false); voyage.forgetPointer()" @pointerdown.capture="approach(false)"
       @pointerdown="waterDown" @pointermove.self="waterMove"
       @pointerup.self="voyage.finish" @pointercancel.self="voyage.finish" @lostpointercapture.self="voyage.finish"
       :style="{ '--size':profile.size, '--x':spot.x+'px', '--y':spot.y+'px' }">
@@ -398,10 +407,16 @@ onBeforeUnmount(() => {
       </svg>
       <i v-for="(mark,i) in marks" :key="mark.id" class="pearl-trail" aria-hidden="true"
         :class="{ ripple:!i }" :style="{ left:'calc(50% + '+mark.x+'px)', top:'calc(var(--anchor) + '+mark.y+'px)' }"></i>
-      <div ref="swimmer" class="swimmer" :class="petMotion"
+      <svg v-if="swimming" :ref="el => { voyage.glimmer.value = el as SVGSVGElement | undefined }" class="glimmer" viewBox="-30 -30 60 60" aria-hidden="true">
+        <circle r="18" fill="#fffcc3" opacity=".24"/>
+        <path d="M0 -20 Q2 -3 16 0 Q2 3 0 20 Q-2 3 -16 0 Q-2 -3 0 -20Z" fill="#ffcf54" stroke="#fffde5" stroke-width="2.5"/>
+        <path d="M0 -10 Q1 -1 8 0 Q1 1 0 10 Q-1 1 -8 0 Q-1 -1 0 -10Z" fill="#fffef0"/>
+        <g fill="#fffcc4"><circle cx="16" cy="-15" r="3"/><circle cx="-14" cy="15" r="2"/><circle cx="22" cy="-6" r="1.5"/></g>
+      </svg>
+      <div ref="swimmer" class="swimmer" :class="petMotion" @pointerenter="voyage.forgetPointer()"
         @pointerdown="press" @pointermove.capture="move" @pointercancel="endGesture" @pointerup="lift" @lostpointercapture="endGesture">
         <div class="drift">
-          <Fish ref="fish" :screen="popup" companion :coat="profile.coat" :name="profile.name" :face="actingFace" :quiet="quiet" :frozen="paused" :eating="meal"
+          <Fish ref="fish" :screen="popup" companion :coat="profile.coat" :name="profile.name" :face="displayFace" :quiet="quiet" :frozen="paused" :eating="meal"
             :navigate="sailing ? navigate : undefined" @delight="cuddleKiss" :desktop="native" @tickle="!playing && !menu && tickle()"
             @reaction="reaction = $event" @approach="nearFish" @stroke="stroke" @touch="pet" @unavailable="maskError=true">
             <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -434,7 +449,7 @@ onBeforeUnmount(() => {
         <button v-if="native" :disabled="paused" @click="talk"><Glyph icon="talk"/>说说</button>
         <button v-else :disabled="paused" @click="open('faces')"><Glyph icon="faces"/>表情</button>
       </nav>
-      <p class="hint" v-if="swimming">在空白水面画线带路 · 画个圈有惊喜</p>
+      <p class="hint" v-if="swimming"><span class="mouse-help">鼠标停在空白水面等我游近 · </span>画线带路 · 画圈有惊喜</p>
       <p class="hint" v-else-if="!mini">{{ maskError ? "暂时无法识别鱼身，请使用上方按钮" : playing ? "点亮水里的五颗大泡泡" : "轻划鱼身来抚摸" }}<template v-if="!maskError && !playing"> · <span class="mouse-help">按住拖动换位置</span><span class="touch-help">长按半秒再拖动</span></template></p>
     </footer>
     <dialog ref="dialog" @close="menu=''" @click.self="close" aria-labelledby="panel-title">

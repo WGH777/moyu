@@ -150,6 +150,7 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
 .sailing .water {container-type:size;touch-action:none;-webkit-touch-callout:none;cursor:crosshair}
 .sailing .words.moving {top:6px;left:50%;--offset:0px}
 .sailing .words:after {display:none}
+.glimmer {position:absolute;left:50%;top:var(--anchor);width:clamp(38px,6vmin,59px);opacity:0;pointer-events:none;filter:drop-shadow(0 0 6px #ffeb86)}
 .pearl-trail {position:absolute;transform:translate(-50%,-50%);pointer-events:none;width:12px;aspect-ratio:1;border-radius:50%;border:1px solid #fffc;background:radial-gradient(circle at 32% 24%,#fff 0 10%,transparent 18%),linear-gradient(#defff746,#fff8d8a6);box-shadow:0 0 9px #fff8;animation:pearl-rise 1.3s ease-out both}
 .pearl-trail:nth-child(3n){width:8px}
 .pearl-trail.ripple {width:48px;background:#fff1;border-width:2px;animation:ripple .93s ease-out both}
