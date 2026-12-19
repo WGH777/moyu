@@ -3,7 +3,8 @@ import { strict as assert } from "node:assert";
 import { createDrawClock, createPerformance, desktopIdle, joints } from "../src/pet/choreography.ts";
 import { createLayeredMotion } from "../src/components/experiments/layeredMotion.ts";
 import { createNaturalBlink } from "../src/pet/closedFace.ts";
-import { expressions, blinkAt } from "../src/pet/life.ts";
+import { storyPropAt } from "../src/pet/storyProp.ts";
+import { expressions, quietStories, blinkAt } from "../src/pet/life.ts";
 
 function play(track, face, ms, hz = 60) {
   const steps = Math.round(ms / 1000 * hz);
@@ -85,7 +86,7 @@ test("单眼示意时自然眨眼不盖住另一只眼", () => {
 });
 
 test("眨单眼、害羞偷看、找铃铛和回蹭不补眨，已经开始闭合的眼睛平滑睁开", () => {
-  for (const face of ["wink", "shy", "inspectBell", "nuzzle"]) {
+  for (const face of ["wink", "shy", ...Object.keys(quietStories), "nuzzle"]) {
     const blink = createNaturalBlink();
     blink.request(face);
     assert.equal(blink.step("normal", 200), 1);
@@ -165,7 +166,7 @@ test("打哈欠时合眼张小圆口，与大笑区分，犯困到入睡的鳍�
 test("桌面表情和视线都稳定后才减少绘制，新输入和主动表情优先", () => {
   assert.ok(desktopIdle("normal",1251,1801));
   assert.ok(desktopIdle("normal",1300,Infinity));
-  for (const face of [...expressions,"echo","inspectBell","attentive","tender","still","nod","embrace"])
+  for (const face of [...expressions,"echo",...Object.keys(quietStories),"attentive","tender","still","nod","embrace"])
     assert.ok(!desktopIdle(face,5000,5000),face);
   for (const [calm,away] of [[1250,3000],[3000,1800],[5000,-1],[0,Infinity],[5000,0]])
     assert.ok(!desktopIdle("normal",calm,away));
@@ -361,5 +362,67 @@ test("疑惑时眼神先换向再歪头，犯困时眼皮先沉再点头，打�
     const fish = createPerformance();
     const still = {...fish.step(face, 0, true).pose};
     assert.deepEqual(fish.step(face, 1200, true).pose, still);
+  }
+});
+
+test("暖意从脸颊移到铃铛，眼神先行，收鳍、低头、闪光后单眼偷看", () => {
+  for (const hz of [30, 60, 120, 144]) {
+    const fish = createPerformance();
+    const next = ms => play(fish, "pocketWarmth", ms, hz);
+    const look = next(300), rest = next(530), tuck = next(570);
+    const flash = next(340), wink = next(260), done = next(1000);
+    assert.ok(look.glance > 12 && look.glanceY > 8 && look.curl < .03);
+    assert.ok(rest.near < .08 && rest.far < .08 && rest.curl > .6 && rest.blush > .7);
+    assert.ok(tuck.peer > .9 && tuck.lift < -25 && tuck.glint === 0);
+    assert.ok(flash.glint > .75 && flash.wag > 4);
+    assert.ok(wink.far > .98 && wink.near < .01 && wink.fan > 8);
+    assert.ok(done.glint < .001 && Math.abs(done.roll) < .05);
+  }
+  const cheek = storyPropAt("pocketWarmth", 600);
+  const bell = storyPropAt("pocketWarmth", 1510);
+  assert.equal(cheek.x, 610);
+  assert.ok(Math.hypot(bell.x - 318, bell.y - 956) < 2 && bell.size < cheek.size);
+});
+
+test("吹泡泡、追视、破裂、缩头和笑脸依次发生，泡泡绕开远侧眼睛", () => {
+  for (const hz of [30, 60, 120, 144]) {
+    const fish = createPerformance();
+    const next = ms => play(fish, "oneMoreBubble", ms, hz);
+    const air = next(300), puff = next(400), look = next(850);
+    const recoil = next(250), laugh = next(500), done = next(700);
+    assert.ok(air.gape > 100 && puff.pout > .9 && puff.gape < 5);
+    assert.ok(look.glance < -15 && look.glanceY < -18 && look.lift > 28);
+    assert.ok(recoil.near < .15 && recoil.fan > 10 && recoil.wag > 8 && recoil.lift < 0);
+    assert.ok(laugh.gape > 80 && laugh.arch < -.8 && laugh.blush > .5);
+    assert.ok(done.near > .99 && Math.abs(done.glanceY) < .01);
+  }
+  for (let ms = 466; ms <= 1560; ms += 2) {
+    const prop = storyPropAt("oneMoreBubble", ms);
+    // Check the outside rim against the original iris centre in artwork units.
+    assert.ok(Math.hypot(prop.x-232, prop.y-577) - 79*prop.size > 96);
+    assert.equal(prop.pop, 0);
+  }
+  assert.ok(storyPropAt("oneMoreBubble", 1650).pop > 0);
+  assert.equal(storyPropAt("oneMoreBubble", 1880), undefined);
+});
+
+test("小剧场道具与姿势共用时钟，暂停不漂移，抚摸接管后道具立即消失", () => {
+  for (const story of ["oneMoreBubble","pocketWarmth"]) {
+    const fish = createPerformance();
+    const prior = play(fish, story, 910);
+    const hold = fish.step(story, 0);
+    assert.deepEqual(hold.pose, prior);
+    assert.ok(Math.abs(hold.elapsed - 910) < 1e-6);
+    assert.ok(storyPropAt(story, hold.elapsed));
+    assert.ok(Math.abs(fish.step(story, 20000).elapsed - 960) < 1e-6);
+    const before = {...fish.step(story, 0).pose};
+    const after = fish.step("snug", 0);
+    assert.deepEqual(after.pose, before);
+    assert.equal(after.elapsed, 0);
+    assert.equal(storyPropAt("snug", 910), undefined);
+    assert.equal(storyPropAt(story, 3000), undefined);
+    const still = fish.step(story, 800, true).pose;
+    assert.equal(still.wag, 0);
+    assert.equal(still.glanceY, 0);
   }
 });

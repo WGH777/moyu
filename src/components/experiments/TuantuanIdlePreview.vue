@@ -10,8 +10,9 @@ import { swimJoints, tailProjection, unproject, type SwimPose, type PartTransfor
 import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
 import { calmDelayMs, createDrawClock, createPerformance, desktopIdle, gazeHoldMs, joints, type ActingFace } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
+import { drawStoryProp } from "../../pet/storyProp";
 import { createNaturalBlink } from "../../pet/closedFace";
-import { inside } from "../../pet/life";
+import { inside, isStory } from "../../pet/life";
 
 const props = withDefaults(defineProps<{
   coat?: number;
@@ -35,6 +36,7 @@ const secondTail = ref<HTMLCanvasElement>();
 const tailCopy = createTailCopy();
 let secondTransform: PartTransform | undefined;
 const bellLight = ref<SVGSVGElement>();
+const propTile = ref<HTMLCanvasElement>();
 const faceLayer = ref<InstanceType<typeof FaceLayer>>();
 const ready = ref(false);
 const artwork = ref<HTMLElement>();
@@ -223,11 +225,12 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
   // Resize on a paint, never clear a paused or hidden pet between frames.
   if (bitmapScale !== requestedScale && source.value) assemble(source.value);
   const face = input.nuzzle ? "nuzzle" : visibleFace.value;
-  const { pose, phase, clock } = performanceTrack.step(face, dt, still, props.eating, input);
+  const { pose, phase, clock, elapsed } = performanceTrack.step(face, dt, still, props.eating, input);
   // The sleep spring snaps to 1 only after the yawn and settling motion.
   settledSleep = face === "sleep" && pose.slow === 1 && input.settled && !still;
   const bones = joints(pose, phase, input);
   const reset = still || assembly.value;
+  if (propTile.value) drawStoryProp(propTile.value, face, reset ? 0 : elapsed, bitmapScale);
   if (bellLight.value) {
     // Draw over the painted highlight at (318,956), inside the moving rig.
     // The pose clock handles pause, hiding and interruption for the light.
@@ -450,7 +453,10 @@ watch([running, sleeping, assembly, reduced, () => props.quiet], () => {
   if (sleeping.value) release();
   syncPlayback();
 });
-watch(visibleFace, () => {
+watch(visibleFace, (next, previous) => {
+  // On a slow display the picker may close and reopen between two paints.
+  // Observe the interruption now, retaining spring positions and velocities.
+  if (isStory(previous)) performanceTrack.step(next, 0);
   if (props.quiet || reduced.value) syncPlayback();
 });
 
@@ -496,7 +502,8 @@ onBeforeUnmount(() => {
             :ref="el => { if (el) tiles.set(part.name, el as HTMLCanvasElement); }"
             :style="position(part)" />
           <FaceLayer ref="faceLayer" v-show="!assembly" />
-          <svg v-if="visibleFace === 'inspectBell'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
+          <canvas v-if="visibleFace === 'pocketWarmth' || visibleFace === 'oneMoreBubble'" ref="propTile" class="story-prop"/>
+          <svg v-if="visibleFace === 'inspectBell' || visibleFace === 'pocketWarmth'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
             <path fill="#fffdd7" stroke="#ffed89" stroke-width="3" d="M0 -53 Q4 -5 45 0 Q4 5 0 53 Q-4 5 -45 0 Q-4 -5 0 -53Z"/>
             <circle r="10" fill="white"/>
           </svg>
@@ -548,6 +555,7 @@ onBeforeUnmount(() => {
 .rig { transform-origin: calc(540 / 1311 * 100%) calc(625 / 1128 * 100%); }
 .bell-light { position:absolute; left:24.26%; top:84.75%; width:8.54%; opacity:0; pointer-events:none; }
 .rig > canvas { position: absolute; }
+.story-prop { left:0; top:0; width:calc(240 / 1311 * 100%); aspect-ratio:1; pointer-events:none; }
 .other-lobe { display: none; }
 .rig.moving, .rig.moving > canvas:nth-child(-n+5) { will-change: transform; }
 .companion .artwork { inset: 0; width: 100%; }

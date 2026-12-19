@@ -11,7 +11,7 @@ import Pearls from "./pet/Pearls.vue";
 import { useSwimming } from "./pet/useSwimming";
 import { coats } from "./pet/coats";
 import Glyph from "./pet/Glyph.vue";
-import { cleanName, constrain, expressions, faces, type Expression } from "./pet/life";
+import { cleanName, constrain, expressions, faces, isStory, quietStories, type Expression, type QuietStory } from "./pet/life";
 import { gesture, isTap, type Gesture } from "./pet/interaction";
 import { useCompanion } from "./pet/useCompanion";
 import { useDesktopControls } from "./pet/useDesktopControls";
@@ -22,10 +22,11 @@ const native = isTauri();
 const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
 const { profile, stored, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
-  quiet, approach, touch, say, express, reward, feed: offerMeal, chime, stroke, tap, tickle, resetRhythm, toggleSound } = useCompanion(current, native);
+  quiet, approach, touch, say, strokeReply, express, previewStory, cancelStory, reward, feed: offerMeal, chime, stroke, tap, tickle,
+  resetRhythm, toggleSound } = useCompanion(current, native);
 const { onPointerDown, cancelWindowDrag } = useWindowDrag(tapFish, () => {
   if (!paused.value) desktop.warn("拖动未成功，请松开鼠标后再试一次");
-}, resetRhythm);
+}, () => { resetRhythm(); cancelStory(); });
 const water = ref<HTMLElement>();
 const swimmer = ref<HTMLElement>();
 const fish = ref<InstanceType<typeof Fish>>();
@@ -44,7 +45,7 @@ const maskError = ref(false);
 const desktop = useDesktopControls(native,
   () => maskError.value || playing.value || (listening.value && !panel.value?.covered),
   event => !!fish.value?.hit(event),
-  () => { cancel(); resetRhythm(); approach(false); fish.value?.release(); });
+  () => { cancel(); resetRhythm(); stopVisibleStory(); approach(false); fish.value?.release(); });
 const { inert, notice, pinned, pin, quit } = desktop;
 usePetRegion(native, swimmer,
   () => inert.value && !menu.value && !notice.value && !dragging.value,
@@ -68,7 +69,11 @@ const { swimming, sailing, marks, route, replayable } = voyage;
 const wishes = ref(0);
 const circle = ref(false);
 watch(face, next => { if (next !== "kiss") circle.value = false; });
-watch(actingFace, next => { if (next === "inspectBell") voyage.coastToRest(); });
+watch(actingFace, next => {
+  if (!isStory(next)) return;
+  if (playing.value || menu.value || desktop.requested.value) cancelStory();
+  else voyage.coastToRest();
+});
 
 function delight(demo: boolean) {
   if (listening.value || paused.value || playing.value || menu.value) return;
@@ -83,7 +88,7 @@ function delight(demo: boolean) {
 function cuddleKiss() {
   if (listening.value || paused.value || playing.value || menu.value || meal.value) return;
   circle.value = false;
-  say("摸了这么久，换我亲亲你！", "kiss", 4300);
+  strokeReply("摸了这么久，换我亲亲你！", "kiss", 4300);
   chime(820);
 }
 function swim() {
@@ -109,7 +114,7 @@ function holdForInteraction() {
 }
 function pet() {
   if (native) resetRhythm();
-  touch();
+  touch("stroke");
   holdForInteraction();
 }
 function nearFish(near: boolean) {
@@ -272,9 +277,13 @@ function pause() {
   paused.value = !paused.value;
   cancel();
 }
+function stopVisibleStory() {
+  if (isStory(actingFace.value)) cancelStory();
+}
 async function open(which: "faces" | "settings") {
   desktop.hide();
   resetRhythm();
+  stopVisibleStory();
   if (which === "faces" && playing.value) play();
   cancel();
   fish.value?.release();
@@ -289,6 +298,11 @@ function select(pose: Expression) {
   close();
   if (pose === "sleep") { say(""); resting.value = true; }
   else express(pose);
+}
+function watchStory(story: QuietStory) {
+  if (sailing.value) voyage.hold();
+  close();
+  previewStory(story);
 }
 function saveName() {
   profile.name = cleanName(editing.value);
@@ -430,6 +444,15 @@ onBeforeUnmount(() => {
           <p>选一个表情，看看{{ profile.name }}的反应。</p>
           <div class="faces">
             <button v-for="pose in expressions" :key="pose" @click="select(pose)">{{ faces[pose] }}</button>
+          </div>
+          <div class="story-list" role="group" aria-labelledby="story-title">
+            <h3 id="story-title">无声小剧场</h3>
+            <span>{{ quiet ? "减少动态已开启" : meal ? "等我咽下这一口" : "每段 3 秒" }}</span>
+            <button v-for="(item, story) in quietStories" :key="story" :disabled="quiet || meal || paused || maskError"
+              @click="watchStory(story)">
+              <Glyph :icon="item.moment === 'pet' ? 'hand' : item.moment === 'bubbles' ? 'play' : 'food'"/>
+              {{ item.title }}
+            </button>
           </div>
         </template>
         <template v-else-if="menu==='settings'">

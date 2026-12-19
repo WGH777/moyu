@@ -599,3 +599,145 @@ test("轻抚中突然快扫，自动微笑让位，手选表情和喂食保持�
   pet.feed();
   assert.equal(pet.actingFace.value,"star");
 });
+
+for (const [action,story] of [["pet","pocketWarmth"],["play","oneMoreBubble"]]) {
+  test(action + " 只触发一次三秒故事，后台和暂停不推进，不添台词或奖励", async t => {
+    const { pet, advance, hidden, writes } = mount(t);
+    if (action === "pet") pet.stroke();
+    else { pet.say("过关", "joy"); pet.reward(action); }
+    await nextTick();
+    const points = pet.profile.points;
+    advance(41999);
+    assert.equal(pet.actingFace.value, "normal");
+    advance(1);
+    assert.equal(pet.actingFace.value, story);
+    advance(1100);
+    hidden(true); advance(80000); hidden(false);
+    pet.paused.value = true; advance(90000); pet.paused.value = false;
+    advance(1899);
+    assert.equal(pet.actingFace.value, story);
+    assert.equal(pet.speech.value, "");
+    assert.equal(pet.gain.value, 0);
+    advance(1);
+    assert.equal(pet.actingFace.value, "normal");
+    advance(47000);
+    assert.ok(pet.asleep.value);
+    pet.touch("stroke");
+    advance(42000);
+    assert.notEqual(pet.actingFace.value, story);
+    await nextTick();
+    assert.equal(writes.length, 1);
+    assert.equal(pet.profile.points, points);
+    assert.deepEqual(Object.keys(writes[0][1]).sort(), Object.keys(fresh()).sort());
+  });
+}
+
+test("轻抚、挠痒和连续抚摸飞吻共用一次暖意，短暂掠过不会重演", t => {
+  const {pet, advance} = mount(t, true);
+  pet.stroke();
+  for (let i = 1; i <= 35; i++) {
+    advance(100);
+    pet.touch("stroke");
+    if (i === 5) pet.tickle();
+    if (i === 30) pet.strokeReply("飞吻", "kiss", 4300);
+  }
+  assert.equal(pet.actingFace.value, "kiss");
+  advance(42000);
+  assert.equal(pet.actingFace.value, "pocketWarmth");
+  pet.touch("stroke");
+  assert.equal(pet.actingFace.value, "normal");
+  advance(42000);
+  assert.notEqual(pet.actingFace.value, "pocketWarmth");
+});
+
+test("五颗泡泡完成时即使奖励冷却，故事也能接上，升级提示优先", t => {
+  const {pet, advance} = mount(t);
+  pet.stroke();
+  pet.say("过关", "joy");
+  assert.equal(pet.reward("play").earned, 0);
+  assert.equal(pet.profile.points, 1);
+  assert.equal(pet.moment.value, "bubbles");
+  advance(43000);
+  assert.equal(pet.actingFace.value, "oneMoreBubble");
+  pet.profile.lastCare = 0;
+  pet.profile.points = 18;
+  pet.say("过关", "joy");
+  pet.reward("play");
+  assert.match(pet.speech.value, /升级/);
+  advance(43000);
+  assert.equal(pet.actingFace.value, "oneMoreBubble");
+  pet.stroke();
+  assert.equal(pet.actingFace.value, "snug");
+  advance(42000);
+  assert.equal(pet.actingFace.value, "pocketWarmth");
+});
+
+test("桌宠拖动取消故事，无需唤醒熟睡的鱼，原来的入睡时间不变", t => {
+  const {pet, advance, polling} = mount(t, true);
+  pet.stroke();
+  advance(42600);
+  assert.equal(pet.actingFace.value, "pocketWarmth");
+  pet.cancelStory();
+  advance(800);
+  assert.equal(pet.actingFace.value, "normal");
+  advance(48600);
+  assert.ok(pet.asleep.value && !polling());
+  pet.cancelStory();
+  assert.ok(pet.asleep.value && !polling());
+});
+
+test("剧场试看不改故事话题、亲密度和存档，手动表情或倾听可以中断", async t => {
+  const {pet, advance, writes} = mount(t);
+  for (const story of ["inspectBell","pocketWarmth","oneMoreBubble"]) {
+    pet.previewStory(story);
+    advance(2999);
+    assert.equal(pet.actingFace.value, story);
+    assert.equal(pet.speech.value, "");
+    advance(1);
+    assert.equal(pet.actingFace.value, "normal");
+    assert.equal(pet.moment.value, "shell");
+    advance(39000);
+    assert.equal(pet.actingFace.value, "puzzled");
+  }
+  pet.previewStory("oneMoreBubble");
+  pet.express("wow");
+  assert.equal(pet.actingFace.value, "wow");
+  pet.previewStory("pocketWarmth");
+  pet.accompany("listen");
+  assert.equal(pet.actingFace.value, "attentive");
+  pet.previewStory("inspectBell");
+  assert.equal(pet.actingFace.value, "attentive");
+  await nextTick();
+  assert.deepEqual(writes, []);
+  assert.deepEqual({...pet.profile}, fresh());
+});
+
+test("暂停、后台、进食和减少动态优先，关掉减少动态后不追补", t => {
+  const {pet, advance, hidden} = mount(t);
+  pet.paused.value = true;
+  pet.previewStory("pocketWarmth");
+  pet.paused.value = false;
+  hidden(true);
+  pet.previewStory("oneMoreBubble");
+  hidden(false);
+  assert.equal(pet.actingFace.value, "normal");
+  pet.feed();
+  pet.previewStory("oneMoreBubble");
+  assert.equal(pet.actingFace.value, "star");
+  advance(3500);
+  pet.previewStory("pocketWarmth");
+  pet.profile.quiet = true;
+  pet.previewStory("oneMoreBubble");
+  pet.profile.quiet = false;
+  assert.equal(pet.actingFace.value, "normal");
+  pet.say("过关", "joy");
+  pet.reward("play");
+  advance(42500);
+  assert.equal(pet.actingFace.value, "oneMoreBubble");
+  pet.profile.quiet = true;
+  pet.profile.quiet = false;
+  advance(500);
+  assert.equal(pet.actingFace.value, "normal");
+  advance(49000);
+  assert.ok(pet.asleep.value);
+});

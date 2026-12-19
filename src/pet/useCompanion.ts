@@ -1,5 +1,6 @@
 import { provide, type InjectionKey, type Ref, computed, onBeforeUnmount, onMounted, reactive, ref, watch, type ComputedRef } from "vue";
-import { care, growth, idleAt, restore, storageKey, stories, type Face, type IdleFace, type Expression } from "./life.ts";
+import { care, growth, holdMs, idleAt, isStory, restore, storageKey, stories, storyDuration,
+  type Face, type IdleFace, type Expression, type QuietStory } from "./life.ts";
 import { responsePose, settlingPose } from "./listeningMotion.ts";
 import type { PerformanceCue } from "./listening";
 import type { Moment } from "./bayStories";
@@ -22,12 +23,12 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   });
   const bond = computed(() => growth(profile.points));
   const auto = ref<IdleFace>("normal");
-  let freshMeal = false;
+  let pendingStory: QuietStory | undefined;
   let skipGesture = false;
   const reaction = ref<Reaction>("relaxed");
   // A smile earned by stroking may yield to a sudden sweep. A face the
   // user chose explicitly keeps its own duration.
-  const shown = ref<Face | "stroke">("normal");
+  const shown = ref<IdleFace | "stroke">("normal");
   const resting = ref(false);
   const moment = ref<Moment>("shell");
   const settling = ref<ReturnType<typeof settlingPose>>();
@@ -132,18 +133,32 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
       lastNote = performance.now();
     } catch { profile.sound = false; line.value = { notice: "当前设备无法播放音效" }; ends = clock.now() + 2500; }
   }
-  function touch() {
+  // A native drag must be able to interrupt a scene without waking a
+  // sleeping fish. Do not reset the sleep deadline when clearing the cue.
+  function cancelStory() {
+    pendingStory = undefined;
+    if (isStory(shown.value)) shown.value = "normal";
+    if (isStory(auto.value)) {
+      auto.value = "normal";
+      skipGesture = true;
+    }
+  }
+  function touch(source?: "stroke") {
     dismissGreeting();
     leave();
-    freshMeal = false;
+    const now = clock.now();
+    // Pointer samples keep arriving between the less frequent care events.
+    // Keep the current stroke's cue, never an earlier game or meal.
+    if (source !== "stroke" || now - lastInput > holdMs || pendingStory !== "pocketWarmth") pendingStory = undefined;
+    if (isStory(shown.value)) shown.value = "normal";
     skipGesture = false;
-    lastInput = clock.now();
+    lastInput = now;
     settling.value = undefined;
     auto.value = "normal";
     if (resting.value) resting.value = false;
   }
-  function show(text: string, pose: Face | "stroke", duration: number) {
-    touch();
+  function show(text: string, pose: IdleFace | "stroke", duration: number, source?: "stroke") {
+    touch(source);
     shown.value = pose;
     // Unposed lines report window errors. A wink accompanying a greeting
     // or navigation can yield to a stroke, unlike a chosen expression.
@@ -155,10 +170,20 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     rhythm.reset();
     show(text, pose, duration);
   }
+  function strokeReply(text: string, pose: "kiss" | "joy", duration: number) {
+    rhythm.reset();
+    show(text, pose, duration, "stroke");
+  }
   function express(pose: Expression) {
     say(stories[pose], pose, 3600);
     greeting = false;
     chime(570);
+  }
+  function previewStory(story: QuietStory) {
+    if (quiet.value || paused.value || meal.value || listening.value || current.value.document.hidden) return;
+    rhythm.reset();
+    show("", story, storyDuration);
+    gain.value = 0;
   }
   function notify(text: string, pose: Face) {
     say("", pose);
@@ -167,7 +192,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   function reward(kind: "pet" | "meal" | "play") {
     const previous = bond.value.level;
     const result = care(profile, kind, Date.now());
-    if (kind==="pet" || result.earned) moment.value = kind==="play" ? "bubbles" : kind;
+    if (kind !== "meal" || result.earned) moment.value = kind === "play" ? "bubbles" : kind;
     if (result.earned) {
       if (kind === "meal") {
         meal.value = true;
@@ -177,6 +202,9 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
       gainEnd = clock.now() + 1450;
       if (bond.value.level !== previous) notify("亲密度升级啦！ Lv." + bond.value.level, "star");
     }
+    // Finishing a game still counts when the shared points cooldown is on.
+    // Arm after any level-up announcement, which resets the idle clock.
+    if (!quiet.value && kind !== "meal") pendingStory = kind === "play" ? "oneMoreBubble" : "pocketWarmth";
     return result;
   }
   function feed() {
@@ -187,7 +215,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     chime(760);
     // Arm only after the meal / level-up line has reset the idle clock.
     // Never reconstruct this cue from the saved meal count or story topic.
-    freshMeal = !quiet.value;
+    if (!quiet.value) pendingStory = "inspectBell";
   }
   function stroke() {
     if (listening.value) return;
@@ -210,7 +238,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   }
   function tickle() {
     if (listening.value || paused.value || meal.value || quiet.value || current.value.document.hidden) return;
-    if (shown.value === "normal" || shown.value === "stroke" || shown.value === "snug") say("痒痒痒，哈哈！", "joy", 1150);
+    if (shown.value === "normal" || shown.value === "stroke" || shown.value === "snug") strokeReply("痒痒痒，哈哈！", "joy", 1150);
   }
   function toggleSound() {
     profile.sound = !profile.sound;
@@ -232,7 +260,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     if (now >= ends) { greeting = false; shown.value = "normal"; line.value = ""; }
     if (now >= gainEnd) gain.value = 0;
     greet(now);
-    if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput, moment.value, freshMeal, skipGesture);
+    if (!quiet.value && !resting.value && shown.value === "normal") auto.value = idleAt(now - lastInput, moment.value, pendingStory, skipGesture);
     else auto.value = "normal";
   }
   // Only the companion state timer can stop here. Rendering and input
@@ -284,7 +312,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     if (!enabled) return;
     if (shown.value === "echo") shown.value = "normal";
     leave();
-    freshMeal = false;
+    cancelStory();
     dismissGreeting();
     // Cancelling a scene must not restart its countdown or postpone sleep.
     if (auto.value !== "normal") skipGesture = true;
@@ -316,5 +344,6 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     void context?.close().catch(() => {});
   });
   return { profile, stored, bond, face, moment, listening, accompany, actingFace, resting, asleep, paused, gain, meal, speech, reaction, reduced,
-    quiet, approach, touch, say, express, reward, feed, chime, stroke, tap, tickle, resetRhythm: rhythm.reset, toggleSound };
+    quiet, approach, touch, say, strokeReply, express, previewStory, cancelStory, reward, feed, chime, stroke, tap, tickle,
+    resetRhythm: rhythm.reset, toggleSound };
 }

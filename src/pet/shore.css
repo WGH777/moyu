@@ -59,11 +59,16 @@ section p {font-size:14px;color:#547184;line-height:1.6;margin:14px 0}
 .faces button {min-height:52px}
 .faces button:nth-child(3n+1){background:#ffe4cb}
 .faces button:nth-child(3n+2){background:#fce3e6}
+.story-list {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:10px 8px;border-top:1px solid #23506323;margin-top:19px;padding-top:14px}
+.story-list h3 {font-size:16px;margin:0;white-space:nowrap}
+.story-list span {grid-column:span 2;text-align:right;font-size:13px;color:#547184}
+.story-list button {flex-direction:column;background:#e4f4f1;border-radius:16px;font-size:14px;font-weight:650;min-height:74px}
+.story-list svg {width:32px;height:32px}
 .row b,.row label {width:65px;font-size:14px;font-weight:650}
 input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
 .done,.chip[aria-pressed=true] {color:white;background:#137980}
 @media(hover:hover){
-  .dock button:enabled:hover,.faces button:hover,.chip[aria-pressed=false]:hover {background:#ffebc8;transform:translateY(-2px)}
+  .dock button:enabled:hover,.faces button:hover,.story-list button:enabled:hover,.chip[aria-pressed=false]:hover {background:#ffebc8;transform:translateY(-2px)}
   .tools button:enabled:hover,.identity:hover {transform:translateY(-2px);background:white}
 }
 @keyframes drift {0%,100%{transform:translate(-1%,-1%) rotate(-1deg)}38%{transform:translate(1.1%,1.5%) rotate(1.5deg)}73%{transform:translate(1.5%,-1.5%) rotate(.2deg)}}
@@ -100,6 +105,11 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
   section {padding:14px}section p {font-size:12px;margin:6px 0}
   .row {margin-top:6px}.row.heading {margin-bottom:7px}
   .chip,.done,input {min-height:32px;font-size:13px}.faces button {min-height:38px}
+  .story-list {margin-top:8px;padding-top:7px;gap:5px}
+  .story-list h3 {font-size:14px}
+  .story-list span,.story-list button {font-size:12px}
+  .story-list button {min-height:46px;gap:1px;border-radius:11px}
+  .story-list svg {width:21px;height:21px}
 }
 .mini .top {padding:6px 7px 0}.mini .tools {gap:4px}.mini .tools button {width:30px;height:30px}
 .mini .tools svg {width:20px;height:20px}.mini .dock button {width:min(17vw,56px)}
