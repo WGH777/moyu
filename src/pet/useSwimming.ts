@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
 import { createSwim, swimDepth, traceLoop, type Point, type SwimHold, type Water } from "./swimming.ts";
 import { channel, heartPath, makeTrail } from "./swimTrail.ts";
+import type { SwimExpression } from "./curiosity.ts";
 
 export function useSwimming(
   water: Ref<HTMLElement | undefined>, swimmer: Ref<HTMLElement | undefined>,
@@ -12,6 +13,8 @@ export function useSwimming(
   const marks = ref<(Point & { id: number })[]>([]);
   const route = shallowRef("");
   const ribbon = ref<SVGPolylineElement>();
+  const glimmer = ref<SVGSVGElement>();
+  const expression = ref<SwimExpression>("normal");
   const replayable = ref(false);
   let previous: { dots:Point[]; loop:boolean } | undefined;
   let number = 0;
@@ -21,6 +24,25 @@ export function useSwimming(
   let trip: { trail:ReturnType<typeof makeTrail>; loop:boolean; demo:boolean } | undefined;
   let bounds: Water, fit: ReturnType<typeof channel>;
 
+  function showEncounter() {
+    expression.value = swim?.expression() ?? "normal";
+    const star = glimmer.value;
+    if (!star) return;
+    const light = swim?.light();
+    if (!light) {
+      if (star.style.opacity) star.style.opacity = "";
+      return;
+    }
+    star.style.opacity = light.opacity.toFixed(3);
+    star.style.transform = `translate(-50%,-50%) translate(${light.x.toFixed(2)}px,${light.y.toFixed(2)}px) rotate(${light.angle.toFixed(1)}deg) scale(${light.scale.toFixed(3)})`;
+  }
+  function forgetPointer() { swim?.notice(); }
+  function notice(e:PointerEvent) {
+    if (!swimming.value || !swim || pen || trip || e.buttons || e.pointerType !== "mouse" || !e.isPrimary) return;
+    // Only pointermove.self from the water. Both offsets use the same CSS
+    // pixel space as the swimming bounds, without reading layout every move.
+    swim.notice({x:e.offsetX-bounds.width/2, y:e.offsetY-bounds.centreY});
+  }
   function releasePen() {
     const id = pen?.id;
     pen = undefined;
@@ -34,6 +56,7 @@ export function useSwimming(
     cancelInk();
     clearRoute();
     previous = swim = undefined;
+    showEncounter();
     swimming.value = returning.value = replayable.value = false;
     marks.value = [];
     lastX = lastY = lastDepth = "";
@@ -61,6 +84,7 @@ export function useSwimming(
     clearRoute();
     if (swimming.value) {
       swim?.dock();
+      showEncounter();
       swimming.value = false;
       returning.value = true;
     } else {
@@ -79,7 +103,10 @@ export function useSwimming(
     cancelInk();
     touch();
     const dots = previous?.dots ?? heartPath(bounds);
-    const trail = makeTrail(fit(dots[0]));
+    const first = fit(dots[0]);
+    const trail = makeTrail(first);
+    swim.guide(first);
+    showEncounter();
     for (const p of dots.slice(1)) trail.append(fit(p), true);
     trip = { trail, loop:previous?.loop ?? true, demo:!previous };
     showRoute();
@@ -107,6 +134,7 @@ export function useSwimming(
     clearRoute();
     trip = {trail:makeTrail(fit(first)),loop:false,demo:false};
     swim?.guide(first);
+    showEncounter();
     marks.value = [];
     steer(e);
   }
@@ -133,11 +161,15 @@ export function useSwimming(
       returning.value = false;
     }
     swim?.hold(p);
+    showEncounter();
   }
   function coastToRest() {
-    if (swimming.value && !pen && !trip) swim?.coastToRest();
+    if (swimming.value && !pen && !trip) {
+      swim?.coastToRest();
+      showEncounter();
+    }
   }
-  function step(ms: number, held: SwimHold) {
+  function step(ms: number, held: SwimHold, explore = true) {
     if (!swim) return;
     if (held === "doze" && (pen || trip)) held = false;
     const duration = ms > 1500 ? 50 : Math.max(0,ms);
@@ -149,7 +181,7 @@ export function useSwimming(
         const target = trip.trail.advance(dt, swim.position(), bounds.fish*swimDepth(bounds));
         swim.guide(target);
       }
-      s = swim.step(dt, held, !!pen, !!route.value && !held);
+      s = swim.step(dt, held, !!pen, !!route.value && !held, explore && !trip);
       if (trip && !pen && !held && trip.trail.done(s)) {
         const { loop, demo } = trip;
         clearRoute();
@@ -160,6 +192,7 @@ export function useSwimming(
       }
     }
     if (!s || swim.arrived()) { reset(); return; }
+    showEncounter();
     if (trip && ribbon.value) ribbon.value.style.strokeDasharray = trip.trail.fraction().toFixed(4)+" 1";
     const style = water.value?.style;
     if (style) {
@@ -174,7 +207,8 @@ export function useSwimming(
     return s;
   }
   return {
-    swimming, sailing, marks, route, ribbon, replayable, replay, toggle, resize, reset,
+    swimming, sailing, marks, route, ribbon, glimmer, expression, notice, forgetPointer,
+    replayable, replay, toggle, resize, reset,
     hold, coastToRest, step, dip, steer, finish, cancelInk, position: () => swim?.position() ?? home.value,
   };
 }

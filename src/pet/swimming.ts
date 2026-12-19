@@ -1,4 +1,5 @@
 import { holdMs } from "./life.ts";
+import { createCuriosity } from "./curiosity.ts";
 
 export type Point = { x: number; y: number };
 export type Water = { width: number; height: number; centreY: number; fish: number };
@@ -7,7 +8,7 @@ export type Water = { width: number; height: number; centreY: number; fish: numb
 export type SwimHold = boolean | "rest" | "doze";
 export type SwimPose = {
   drive: number; beat: number; turn: number; pitch: number; gazeX: number; gazeY: number;
-  brake: number; bank: number;
+  brake: number; bank: number; wave: number;
 };
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -28,7 +29,7 @@ export function limits(w: Water, size: number) {
 export function createSwim(w: Water, home: Point) {
   let depth = swimDepth(w);
   let edge = limits(w, depth);
-  const s = { ...home, size: 1, drive: 0, beat: 0, turn: 0, pitch: 0, gazeX: 0, gazeY: 0, brake: 0, bank: 0 };
+  const s = { ...home, size: 1, drive: 0, beat: 0, turn: 0, pitch: 0, gazeX: 0, gazeY: 0, brake: 0, bank: 0, wave: 0 };
   let vx = 0, vy = 0, time = 0;
   let burstTime = 0, pace = 0;
   let launch: Point | undefined;
@@ -37,21 +38,26 @@ export function createSwim(w: Water, home: Point) {
   let returning = false;
   let parked = false;
   let side = 0;
+  const curiosity = createCuriosity();
 
   function resize(next: Water, anchor: Point) {
+    curiosity.clear();
     w = next;
     home = anchor;
     depth = swimDepth(w);
     edge = limits(w, depth);
+    // The animation clock may be paused indefinitely. Fit the new shore
+    // immediately without advancing the pose, even during a return trip.
+    constrainPosition();
     if (returning) dock();
     else if (parked) {
       // Resize may move the shore under a resting fish. Keep the remaining
       // hold and the current turn, and let go of the old target.
-      constrainPosition();
       target = { x:s.x, y:s.y };
     } else guide(target, wait);
   }
   function guide(p: Point, stay = 3.4) {
+    curiosity.clear();
     returning = parked = false;
     target = { x:clamp(p.x, -edge.x, edge.x), y:clamp(p.y, -edge.up, edge.down) };
     wait = stay;
@@ -63,6 +69,7 @@ export function createSwim(w: Water, home: Point) {
     guide({ x: s.x + vx / approachRate, y: s.y + vy / approachRate });
   }
   function dock() {
+    curiosity.clear();
     returning = true;
     parked = false;
     target = home;
@@ -74,10 +81,15 @@ export function createSwim(w: Water, home: Point) {
     const b = limits(w, s.size);
     const x = clamp(s.x, Math.min(-b.x, home.x), Math.max(b.x, home.x));
     const y = clamp(s.y, Math.min(-b.up, home.y), Math.max(b.down, home.y));
-    if (x !== s.x) { s.x = x; vx = 0; }
-    if (y !== s.y) { s.y = y; vy = 0; }
+    // When the margin grows while docking, keep any speed directed back
+    // into the water. Repeatedly cancelling it would pin the fish to shore.
+    if ((s.x - x) * vx > 0) vx = 0;
+    if ((s.y - y) * vy > 0) vy = 0;
+    s.x = x;
+    s.y = y;
   }
   function hold(p?: Point) {
+    curiosity.clear();
     if (p) {
       s.x = p.x;
       s.y = p.y;
@@ -89,7 +101,7 @@ export function createSwim(w: Water, home: Point) {
     returning = false;
     parked = true;
   }
-  function integrate(dt: number, held: SwimHold, tracing: boolean) {
+  function integrate(dt: number, held: SwimHold, tracing: boolean, explore: boolean) {
     const dozing = held === "doze";
     if (!held) wait -= dt;
     const drift = !returning && !held && wait <= 0;
@@ -98,7 +110,13 @@ export function createSwim(w: Water, home: Point) {
     // the tail relaxes before the body loses speed. Hand-guided paths keep
     // their original timing. All distances and periods are art direction.
     let push = 1;
-    if (drift) {
+    const detour = drift && explore ? curiosity.step(dt, s, edge, w.fish*depth) : undefined;
+    if (detour) {
+      target = detour;
+      push = detour.kick;
+      launch = undefined;
+      burstTime = pace = 0;
+    } else if (drift) {
       launch ??= {x:s.x, y:s.y};
       parked = false;
       // Midpoint sampling and continuous drag keep the stroke independent
@@ -111,8 +129,10 @@ export function createSwim(w: Water, home: Point) {
       time += dt * (before + pace) * .5;
       // Join the route from the current spot after a drag, without snapping.
       const join = 1 - Math.exp(-1.65 * burstTime * burstTime);
-      const x = edge.x * .76 * Math.sin(time * .55);
-      const y = (edge.down - edge.up) / 2 - (edge.down + edge.up) * .29 * Math.sin(time * .86 + .55);
+      // Long and short passes alternate without a random jump at each turn.
+      const x = edge.x * (.71 + .095*Math.cos(time*.36)) * Math.sin(time*.55);
+      const y = (edge.down - edge.up) / 2 - (edge.down + edge.up) *
+        (.27*Math.sin(time*.86 + .55) + .07*Math.sin(time*.39));
       target = { x:launch.x + (x - launch.x) * join, y:launch.y + (y - launch.y) * join };
     } else {
       burstTime = pace = 0;
@@ -122,7 +142,7 @@ export function createSwim(w: Water, home: Point) {
     const dx = target.x - s.x, dy = target.y - s.y;
     // Critically damped pursuit. A moving finger changes the goal, never
     // the current velocity. Zoom out to swim and come closer on the way home.
-    const k = drift ? 4.8 : tracing ? 16 : approachRate;
+    const k = detour ? approachRate : drift ? 4.8 : tracing ? 16 : approachRate;
     const decay = Math.exp(-k * dt);
     const ax = vx - k * dx, ay = vy - k * dy;
     s.x = target.x + (ax * dt - dx) * decay;
@@ -147,36 +167,53 @@ export function createSwim(w: Water, home: Point) {
     s.beat += dt * (5 + s.drive * 7);
     // Passive gliding needs little fin braking. A short stop at a drawn
     // target calls for both pectorals to flare, then tuck back in.
-    const brake = drift || (held && !dozing) || !dt ? 0 : clamp((previousSpeed - speed) / (span * dt * 5), 0, 1);
+    const brake = (drift && !detour) || (held && !dozing) || !dt ? 0 : clamp((previousSpeed - speed) / (span * dt * 5), 0, 1);
     s.brake = approach(s.brake, brake, brake > s.brake ? 11 : 6);
     if (!returning) {
-      if (parked || (!drift && Math.hypot(dx, dy) < 2)) side = 0;
+      if (detour) side = detour.direction > span*.08 ? 1 : 0;
+      else if (parked || (!drift && Math.hypot(dx, dy) < 2)) side = 0;
       else if (Math.abs(dx) > span * (tracing ? .033 : .065)) side = dx > 0 ? 1 : 0;
     }
     // The leading fin commits first. Once oriented, the asymmetry fades.
     const bank = returning || parked ? 0 : (side - s.turn) * Math.min(1, Math.abs(dx) * 6 / span);
     s.bank = approach(s.bank, bank, 12);
+    s.wave = approach(s.wave, detour?.wave ?? 0, 22);
     if (settle) {
       s.turn = approach(s.turn, side, (side ? 6 : 5) * settle);
       s.pitch = approach(s.pitch, -Math.tanh(vy / span) * 13, 7 * settle);
     }
-    s.gazeX = approach(s.gazeX, Math.tanh(4 * dx / span), 16);
-    s.gazeY = approach(s.gazeY, Math.tanh(4 * dy / span), 16);
+    s.gazeX = approach(s.gazeX, Math.tanh(4 * (detour ? detour.look.x-s.x : dx) / span), 16);
+    s.gazeY = approach(s.gazeY, Math.tanh(4 * (detour ? detour.look.y-s.y : dy) / span), 16);
   }
-  function step(ms: number, held: SwimHold = false, following = false, tracing = false) {
+  function step(ms: number, held: SwimHold = false, following = false, tracing = false, explore = true) {
     if (returning) held = false;
+    if (!explore || following || tracing || held) curiosity.clear();
     if (held === "doze") coastToRest();
     else if (held) hold();
     if (following && !held) wait = 3.4;
     const seconds = ms > 1500 ? .05 : Math.max(0, ms) / 1000;
+    if (!seconds) return s;
     const count = Math.max(1, Math.ceil(seconds * 120));
-    for (let i = 0; i < count; i++) integrate(seconds / count, held, tracing);
+    const dt = seconds/count;
+    const free = explore && !held && !returning && !tracing && !following;
+    for (let i = 0; i < count; i++) {
+      const cut = free && wait <= 0 ? curiosity.remaining() : dt;
+      if (cut > 1e-8 && cut < dt-1e-8) {
+        integrate(cut, held, tracing, free);
+        integrate(dt-cut, held, tracing, free);
+      } else integrate(dt, held, tracing, free);
+    }
     return s;
   }
   function arrived() {
     return returning && Math.hypot(s.x - home.x, s.y - home.y) < .3 && s.size > .998 && s.turn < .004;
   }
-  return { guide, dock, hold, coastToRest, step, arrived, resize, position: () => ({ x:s.x, y:s.y }) };
+  function notice(p?:Point) {
+    if (!p || (!returning && !parked && wait <= 0)) curiosity.notice(p);
+  }
+  return { guide, dock, hold, coastToRest, step, arrived, resize, notice,
+    expression:curiosity.face, light:curiosity.light, encounter:curiosity.kind,
+    position: () => ({ x:s.x, y:s.y }) };
 }
 
 // Keep a constant amount of geometry, even for a very long touch. Signed area
@@ -203,7 +240,7 @@ export function traceLoop(first: Point) {
 export function swimJoints(bones: { left:number; right:number; tail:number; dorsal:number; roll:number }, s: SwimPose) {
   const wave = (phase: number) => s.drive * Math.sin(s.beat - phase);
   bones.left += 9 * wave(0) + 10 * s.brake + 12 * s.bank;
-  bones.right -= 8 * wave(.74) + 10 * s.brake - 12 * s.bank;
+  bones.right -= 8 * wave(.74) + 10 * s.brake - 12 * s.bank + 19 * s.wave;
   bones.dorsal += 3 * wave(1.1) - 8 * s.turn;
   bones.tail += 15 * wave(1.8);
   bones.roll += s.pitch * (1 - 2 * s.turn) - 22 * s.turn + 2.2 * wave(.5);

@@ -487,3 +487,181 @@ test("靠岸中被接住时原地停留，再次靠岸能回到原位", () => {
   assert.equal(style.size,0);
   assert.equal(gifts(),0);
 });
+
+test("追光时先看再游，星光溜走后刹停、回缩和害羞，随后继续巡游", () => {
+  const a=createSwim(desk,origin);
+  for(let i=0;i<46;i++) a.step(100);
+  assert.equal(a.encounter(),undefined);
+  const peek={...a.step(300)};
+  const star={...a.light()};
+  assert.equal(a.encounter(),"chase");
+  assert.equal(a.expression(),"puzzled");
+  assert.ok(peek.gazeX<-.9 && star.x<peek.x && star.opacity>.9);
+  const kick={...a.step(620)};
+  assert.ok(kick.drive>.4 && kick.x<peek.x && kick.turn<.05);
+  const miss={...a.step(1050)};
+  assert.equal(a.expression(),"wow");
+  assert.ok(miss.brake>.3 && miss.x<kick.x-150);
+  const fold={...a.step(450)};
+  assert.ok(a.light().y<star.y-90 && fold.gazeY<-.8);
+  const shy={...a.step(520)};
+  assert.equal(a.expression(),"shy");
+  assert.equal(a.light(),undefined);
+  assert.ok(shy.x>fold.x && shy.drive<.05);
+  a.step(1150);
+  assert.equal(a.encounter(),undefined);
+  const p=a.position();
+  a.step(800);
+  assert.ok(Math.hypot(a.position().x-p.x,a.position().y-p.y)>5);
+});
+
+test("空白水面停留才游近，留出抚摸距离，眨眼时单侧胸鳍挥两下", () => {
+  const a=createSwim(desk,origin);
+  const goal={x:-440,y:100};
+  a.notice(goal);
+  a.step(800);
+  a.notice({x:goal.x+5,y:goal.y-4});
+  a.step(440);
+  assert.equal(a.encounter(),undefined);
+  const start={...a.step(180)};
+  assert.equal(a.encounter(),"visit");
+  assert.ok(start.gazeX<-.7 && start.gazeY>0);
+  let peak=false,waves=0,closest=Infinity;
+  for(let i=0;i<240;i++) {
+    const s=a.step(1000/60);
+    if(a.encounter()!=="visit") break;
+    assert.equal(a.light(),undefined);
+    const distance=Math.hypot(goal.x-s.x,goal.y-s.y);
+    closest=Math.min(closest,distance);
+    if(s.wave>.5 && !peak) {
+      assert.equal(a.expression(),"wink");
+      const bones=wave=>{
+        const j={left:0,right:0,tail:0,dorsal:0,roll:0};
+        swimJoints(j,{...s,wave});
+        return j;
+      };
+      const idle=bones(0),greet=bones(s.wave);
+      assert.equal(idle.left,greet.left);
+      assert.ok(greet.right<idle.right-9);
+      waves++;
+    }
+    peak=s.wave>.5;
+  }
+  assert.equal(waves,2);
+  assert.ok(closest>145 && closest<202);
+  assert.equal(a.encounter(),undefined);
+  a.notice({x:450,y:100});
+  a.step(1400);
+  assert.equal(a.encounter(),undefined);
+});
+
+test("路过、移开与暂停都不累计错误的停留，游近时不改追新的光标", () => {
+  const a=createSwim(desk,origin);
+  for(let i=0;i<15;i++){
+    a.notice({x:-350+i*20,y:120});
+    a.step(90);
+  }
+  a.notice();
+  a.step(800);
+  assert.equal(a.encounter(),undefined);
+  a.notice({x:-420,y:30});
+  a.step(1200);
+  for(let i=0;i<100;i++) a.step(0);
+  assert.equal(a.encounter(),undefined);
+  a.step(100);
+  assert.equal(a.encounter(),"visit");
+  a.notice({x:460,y:20});
+  a.step(1300);
+  assert.ok(a.step(1400).x<-150);
+});
+
+test("追光中停表完全冻结，抚摸、带路、改尺寸、打盹、靠岸均可抢先接管", () => {
+  for(const interrupt of ["hold","guide","resize","doze","dock","story","expression"]) {
+    const a=createSwim(desk,origin);
+    for(let i=0;i<6;i++)a.step(1000);
+    const frozen={...a.step(0)},star={...a.light()};
+    assert.equal(a.encounter(),"chase");
+    assert.deepEqual({...a.step(0)},frozen);
+    assert.deepEqual(a.light(),star);
+    if(interrupt==="hold")a.hold();
+    if(interrupt==="guide")a.guide({x:-250,y:50});
+    if(interrupt==="resize")a.resize(phone,origin);
+    if(interrupt==="doze")a.step(16,"doze");
+    if(interrupt==="dock")a.dock();
+    if(interrupt==="story")a.coastToRest();
+    if(interrupt==="expression")a.step(16,false,false,false,false);
+    assert.equal(a.light(),undefined,interrupt);
+    assert.equal(a.expression(),"normal",interrupt);
+    assert.equal(a.encounter(),undefined,interrupt);
+    const after=a.step(1300);
+    if(interrupt==="hold")assert.deepEqual(a.position(),{x:frozen.x,y:frozen.y});
+    if(interrupt==="guide")near(after.x,-250,.3);
+    if(interrupt==="dock")assert.ok(a.arrived());
+    assert.equal(a.light(),undefined);
+  }
+});
+
+test("追光或返航中暂停再缩窄窗口，立刻落回水面范围，停表期间不推进鳍尾", () => {
+  for (const returning of [false, true]) {
+    const swim=createSwim(desk,origin);
+    for (let i=0;i<5;i++) swim.step(1000);
+    assert.ok(swim.light());
+    if (returning) swim.dock();
+    const before={...swim.step(0)};
+    const edge=limits(phone,before.size);
+    assert.ok(before.x>edge.x);
+    swim.resize(phone,origin);
+    const fit={...swim.step(0)};
+    assert.equal(fit.x,edge.x);
+    for (const key of ["beat","turn","pitch","size","drive","wave"]) assert.equal(fit[key],before[key]);
+    assert.equal(swim.light(),undefined);
+    assert.deepEqual(swim.step(0),fit);
+    swim.step(1400);
+    assert.equal(swim.arrived(),returning);
+  }
+});
+
+test("星光不出海湾，长时间巡游不连播，横竖屏和缓慢帧下均保持有效姿态", () => {
+  for(const w of [desk,phone,{width:320,height:350,centreY:180,fish:250}]) {
+    const a=createSwim(w,origin);
+    let last=-Infinity, prior, count=0;
+    for(let t=0;t<80000;t+=40) {
+      const s=a.step(40),light=a.light();
+      const b=limits(w,s.size);
+      assert.ok(Object.values(s).every(Number.isFinite));
+      assert.ok(Math.abs(s.x)<=b.x && s.y>=-b.up && s.y<=b.down);
+      if(light) {
+        assert.ok(Math.abs(light.x)<=w.width/2-29);
+        assert.ok(light.y+w.centreY>=29 && light.y+w.centreY<=w.height-29);
+      }
+      if(!prior && a.encounter()==="chase"){
+        assert.ok(t-last>=23000);
+        last=t;count++;
+      }
+      prior=a.encounter();
+    }
+    assert.equal(count,3);
+  }
+});
+
+test("星光不占用手绘路线，暂停不会重写位置，关闭游泳清除道具且不触发爱心",()=>{
+  const {v,enabled,draw,style,gifts}=rig();
+  const star={style:{}};
+  v.glimmer.value=star;
+  v.toggle();
+  for(let i=0;i<5;i++) v.step(1000,false);
+  assert.ok(+star.style.opacity>.8 && star.style.transform.includes("translate"));
+  assert.equal(v.expression.value,"puzzled");
+  const paused=[...style], stop={...star.style};
+  v.step(0,false);
+  assert.deepEqual([...style],paused);
+  assert.deepEqual(star.style,stop);
+  draw();
+  assert.equal(star.style.opacity,"");
+  assert.equal(v.expression.value,"normal");
+  assert.ok(v.route.value);
+  enabled.value=false;
+  assert.equal(style.size,0);
+  assert.equal(v.sailing.value,false);
+  assert.equal(gifts(),0);
+});
