@@ -15,9 +15,10 @@ function fixture(move = async () => {}) {
     hasPointerCapture: id => captured === id,
     releasePointerCapture: () => { captured = undefined; },
   });
-  const log = [];
+  const log = [], completions = [];
   const session = createWindowDragSession({
-    tap: () => log.push("tap"),
+    tap: held => { completions.push(held); log.push("tap"); },
+    interrupted: () => completions.push("cancel"),
     moveWindow: () => {
       log.push(captured === undefined ? "move" : "still captured");
       return move();
@@ -44,8 +45,27 @@ function fixture(move = async () => {}) {
     assert.equal(getEventListeners(doc,"visibilitychange").length, 0);
     assert.equal(getEventListeners(region,"lostpointercapture").length, 0);
   }
-  return { host, doc, region, log, session, down, send, clean };
+  return { host, doc, region, log, completions, session, down, send, clean };
 }
+
+test("桌宠暗号只读完整轻点的按住时间，丢失捕获、远处松手和拖动各取消一次", () => {
+  const {down,send,region,clean,completions} = fixture();
+  down();
+  send("lostpointercapture",{},region);
+  send("pointerup");
+  down();
+  send("pointerup",{screenX:-281});
+  down();
+  send("pointermove",{screenY:60});
+  send("pointerup");
+  clean();
+  assert.deepEqual(completions,["cancel","cancel","cancel"]);
+  down();
+  send("pointerup");
+  clean();
+  assert.equal(completions.length,4);
+  assert.ok(Number.isFinite(completions[3]) && completions[3]>=0);
+});
 
 test("原生鼠标轻点容许 6 像素抖动，只触发一次反馈", () => {
   const { down, send, clean, log } = fixture();

@@ -1,4 +1,5 @@
 import type { Moment } from "./bayStories";
+import type { Signal } from "./signals";
 // These are poses, not a strip of 16 frames. Playback samples real elapsed time.
 export const faces = {
   joy: "大笑", snug: "满足", puzzled: "疑惑", tears: "委屈",
@@ -20,7 +21,7 @@ export const storyDuration = 3000;
 export function isStory(face: string): face is QuietStory {
   return Object.prototype.hasOwnProperty.call(quietStories, face);
 }
-export type IdleFace = Face | QuietStory;
+export type IdleFace = Face | QuietStory | Signal;
 export const expressions = Object.keys(faces) as Expression[];
 export const stories: Record<Expression, string> = {
   joy: "嘿嘿，被你逗笑啦！", snug: "再摸一下嘛～", puzzled: "咦？刚才有泡泡吗？", tears: "借我靠一小会儿。",

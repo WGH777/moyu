@@ -8,8 +8,29 @@ const drift = [0,0,465,0,740,.23,1080,1];
 const rise = [0,0,970,0,1560,1];
 const inflate = [0,0,465,0,900,1,1390,.91,1560,1];
 const burst = [0,0,1560,0,1880,1];
+const floatHeart = [0,0,480,0,1040,1,1340,1.15,1670,.98,1800,1.1,2040,0];
+const sendHeart = [0,0,480,0,1160,1];
+const heartRise = [0,0,1000,0,2040,1];
+const twinkle = [0,0,450,0,680,1,930,.6,1210,0];
+const sound = [0,0,210,1,445,.85,690,0];
 
 export function storyPropAt(face: ActingFace, ms: number) {
+  if (face === "finWink" && ms > 450 && ms < 1210) {
+    const t = (ms-450)/760;
+    return { x:738+85*t, y:570-89*t, size:curve(ms,twinkle), pop:0 };
+  }
+  if (face === "lovePearl" && ms > 480 && ms < 2040) {
+    const t = curve(ms, sendHeart), up = curve(ms, heartRise);
+    return { x:324-265*t+104*up*up, y:720+187*t*(1-t)-443*up,
+      size:curve(ms,floatHeart), pop:0 };
+  }
+  if (face === "bellDuet") {
+    const age = ms < 1360 ? ms-530 : ms-1360;
+    if (age > 0 && age < 690) {
+      const t = age/690;
+      return { x:240-154*t, y:966-110*t, size:curve(age,sound), pop:0 };
+    }
+  }
   if (face === "pocketWarmth" && ms > 335 && ms < 1560) {
     const t = curve(ms, tuck);
     return { x: 610 - 292 * t, y: 816 + 140 * t - 200 * t * (1 - t),
@@ -24,6 +45,48 @@ export function storyPropAt(face: ActingFace, ms: number) {
 }
 
 type Context = CanvasRenderingContext2D;
+function glint(c:Context) {
+  c.beginPath();
+  c.moveTo(0,-92);
+  for (let i=0;i<4;i++) {
+    c.quadraticCurveTo(10,-10,92,0);
+    c.rotate(Math.PI/2);
+  }
+  c.fillStyle="#ffc139";
+  c.fill();
+  c.lineWidth=10;
+  c.strokeStyle="#fffee5";
+  c.stroke();
+  c.beginPath();
+  c.arc(0,0,17,0,Math.PI*2);
+  c.fillStyle="white";
+  c.fill();
+}
+
+function note(c:Context, second:boolean) {
+  c.rotate(second ? .18 : -.19);
+  const hue = second ? "#eb628c" : "#279db0";
+  c.beginPath();
+  c.moveTo(-33,26);
+  c.lineTo(-33,-53);
+  c.lineTo(53,-68);
+  c.lineTo(53,14);
+  for (const [color,width] of [["#fffdec",36],[hue,19]] as const) {
+    c.strokeStyle=color;
+    c.lineWidth=width;
+    c.stroke();
+  }
+  for (const [x,y] of [[-52,37],[34,21]]) {
+    c.beginPath();
+    c.ellipse(x,y,29,21,-.45,0,Math.PI*2);
+    c.fillStyle=hue;
+    c.fill();
+    c.lineWidth=8;
+    c.strokeStyle="#fffdec";
+    c.stroke();
+  }
+}
+
 function heart(c: Context) {
   const pink = c.createLinearGradient(0,-52,0,58);
   pink.addColorStop(0,"#ff99ac");
@@ -107,7 +170,15 @@ export function drawStoryProp(canvas: HTMLCanvasElement, face: ActingFace, ms: n
   c.translate(canvas.width / 2, canvas.height / 2);
   c.scale(scale * prop.size, scale * prop.size);
   c.lineJoin = c.lineCap = "round";
-  if (face === "pocketWarmth") heart(c);
-  else bubble(c, prop.pop);
+  if (face === "finWink") glint(c);
+  else if (face === "bellDuet") note(c,ms>=1360);
+  else if (face === "pocketWarmth") heart(c);
+  else {
+    bubble(c, prop.pop);
+    if (face === "lovePearl") {
+      c.scale(.64,.64);
+      heart(c);
+    }
+  }
   c.restore();
 }

@@ -4,8 +4,9 @@ import { care, growth, holdMs, idleAt, isStory, restore, storageKey, stories, st
 import { responsePose, settlingPose } from "./listeningMotion.ts";
 import type { PerformanceCue } from "./listening";
 import type { Moment } from "./bayStories";
-import { createPlayClock } from "./interaction.ts";
+import { createPlayClock, longPressMs } from "./interaction.ts";
 import { createTapRhythm } from "./rhythm.ts";
+import { createKnock, isSignal, signalDuration, type Beat, type Signal } from "./signals.ts";
 import type { Reaction } from "../components/experiments/layeredMotion";
 
 export const hideLinesKey: InjectionKey<Ref<boolean>> = Symbol("hideLines");
@@ -61,6 +62,12 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   });
   const clock = createPlayClock();
   const rhythm = createTapRhythm();
+  const knock = createKnock();
+  const signalBeat = ref<Beat>("idle");
+  function resetBeat() {
+    knock.reset();
+    signalBeat.value = "idle";
+  }
   const company = ref<PerformanceCue>();
   const reactionEndMs = 5400;
   const reactionAge = ref(0);
@@ -70,6 +77,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   let reactedAt = 0;
   function accompany(action?:PerformanceCue) {
     rhythm.reset();
+    resetBeat();
     touch();
     shown.value = "normal";
     line.value = "";
@@ -137,7 +145,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   // sleeping fish. Do not reset the sleep deadline when clearing the cue.
   function cancelStory() {
     pendingStory = undefined;
-    if (isStory(shown.value)) shown.value = "normal";
+    if (isStory(shown.value) || isSignal(shown.value)) shown.value = "normal";
     if (isStory(auto.value)) {
       auto.value = "normal";
       skipGesture = true;
@@ -150,7 +158,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     // Pointer samples keep arriving between the less frequent care events.
     // Keep the current stroke's cue, never an earlier game or meal.
     if (source !== "stroke" || now - lastInput > holdMs || pendingStory !== "pocketWarmth") pendingStory = undefined;
-    if (isStory(shown.value)) shown.value = "normal";
+    if (isStory(shown.value) || isSignal(shown.value)) shown.value = "normal";
     skipGesture = false;
     lastInput = now;
     settling.value = undefined;
@@ -220,10 +228,28 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   function stroke() {
     if (listening.value) return;
     rhythm.reset();
+    resetBeat();
     touch();
     if (shown.value === "normal") show("嗯～就是这里！", "stroke", 950);
     const { earned } = reward("pet");
     if (earned) chime(490);
+  }
+  function trySignal(id: Signal | undefined, input: string, held: number) {
+    if (!id || !isSignal(id) || quiet.value || listening.value || paused.value || asleep.value ||
+      meal.value || current.value.document.hidden || !(held >= 0 && held < longPressMs)) {
+      resetBeat();
+      return false;
+    }
+    const now = clock.now();
+    const matched = knock.tap(now, input);
+    signalBeat.value = knock.stage(now);
+    if (!matched) return false;
+    // The first tap was an ordinary care interaction. A reply never gives
+    // a second reward or schedules another idle story.
+    if (desktop) rhythm.tap(now, true);
+    show("", id, signalDuration);
+    gain.value = 0;
+    return true;
   }
   function tap() {
     if (listening.value || paused.value || meal.value || current.value.document.hidden) return;
@@ -248,6 +274,10 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   function advance() {
     if (current.value.document.hidden || paused.value) return;
     const now = clock.now();
+    if (signalBeat.value !== "idle") {
+      signalBeat.value = knock.stage(now);
+      if (signalBeat.value === "idle") knock.reset();
+    }
     if (listening.value) {
       reactionAge.value = Math.min(reactionEndMs, now-reactedAt);
       return;
@@ -300,6 +330,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     if (stop) {
       leave();
       rhythm.reset();
+      resetBeat();
     } else {
       if (!cancelTimer) origin = clock.now();
       advance();
@@ -309,6 +340,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   watch(paused, visibility, { flush: "sync" });
   watch(quiet, enabled => {
     rhythm.reset();
+    resetBeat();
     if (!enabled) return;
     if (shown.value === "echo") shown.value = "normal";
     leave();
@@ -323,14 +355,17 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     visibility();
     target.addEventListener("blur", leave);
     target.addEventListener("blur", rhythm.reset);
+    target.addEventListener("blur", resetBeat);
     target.document.addEventListener("visibilitychange", visibility);
   }
   function detach(target: Window) {
     stopTimer();
     rhythm.reset();
+    resetBeat();
     leave();
     target.removeEventListener("blur", leave);
     target.removeEventListener("blur", rhythm.reset);
+    target.removeEventListener("blur", resetBeat);
     target.document?.removeEventListener("visibilitychange", visibility);
   }
   watch(current, (target, from) => { detach(from); attach(target); });
@@ -345,5 +380,5 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   });
   return { profile, stored, bond, face, moment, listening, accompany, actingFace, resting, asleep, paused, gain, meal, speech, reaction, reduced,
     quiet, approach, touch, say, strokeReply, express, previewStory, cancelStory, reward, feed, chime, stroke, tap, tickle,
-    resetRhythm: rhythm.reset, toggleSound };
+    resetRhythm: rhythm.reset, toggleSound, trySignal, signalBeat, resetBeat };
 }

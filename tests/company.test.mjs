@@ -741,3 +741,111 @@ test("暂停、后台、进食和减少动态优先，关掉减少动态后不�
   advance(49000);
   assert.ok(pet.asleep.value);
 });
+
+for (const desktop of [false,true]) {
+  test((desktop ? "桌宠逻辑" : "海湾逻辑")+"收到暗号只结算普通第一拍，回应静音且不追加故事", async t => {
+    const {pet,advance,writes} = mount(t,desktop);
+    const send = () => {
+      if (pet.trySignal("bellDuet","mouse",49)) return true;
+      if (desktop) pet.tap();
+      else { pet.express("wink"); pet.reward("pet"); }
+      return false;
+    };
+    assert.equal(send(),false);
+    assert.equal(pet.signalBeat.value,"wait");
+    assert.equal(pet.actingFace.value,"wink");
+    await nextTick();
+    assert.equal(pet.profile.points,1);
+    advance(800);
+    assert.equal(pet.signalBeat.value,"ready");
+    assert.ok(send());
+    assert.equal(pet.signalBeat.value,"idle");
+    assert.equal(pet.actingFace.value,"bellDuet");
+    assert.equal(pet.speech.value,"");
+    assert.equal(pet.gain.value,0);
+    advance(1000);
+    pet.paused.value=true;
+    advance(45000);
+    pet.paused.value=false;
+    advance(1600);
+    assert.equal(pet.actingFace.value,"bellDuet");
+    advance(200);
+    assert.equal(pet.actingFace.value,"normal");
+    advance(39200);
+    assert.equal(pet.actingFace.value,"wink");
+    advance(50000);
+    assert.ok(pet.asleep.value);
+    await nextTick();
+    assert.equal(writes.length,1);
+    assert.equal(writes[0][0],storageKey);
+    assert.deepEqual(Object.keys(writes[0][1]),Object.keys(fresh()));
+    assert.equal(writes[0][1].points,1);
+  });
+}
+
+test("失焦、隐藏、暂停、切换说说、抚摸与减少动态都清掉未完成的一拍", t => {
+  const {pet,advance,hidden,blur} = mount(t);
+  const knock = () => pet.trySignal("lovePearl","touch",33);
+  for (const interrupt of [
+    blur, () => { hidden(true); advance(60000); hidden(false); },
+    () => { pet.paused.value=true; advance(43000); pet.paused.value=false; },
+    () => { pet.accompany("listen"); pet.accompany(); },
+    () => { pet.profile.quiet=true; pet.profile.quiet=false; },
+    pet.stroke,pet.resetBeat,
+  ]) {
+    pet.resetBeat();
+    assert.equal(knock(),false);
+    advance(700);
+    interrupt();
+    assert.equal(pet.signalBeat.value,"idle");
+    advance(200);
+    assert.equal(knock(),false);
+    advance(1901);
+    assert.equal(pet.signalBeat.value,"idle");
+  }
+});
+
+test("未开启、无效动作、按住、正在进食、倾听、休息与后台不会留下一拍", t => {
+  const {pet,advance,hidden} = mount(t,true);
+  function blocked(id="finWink",held=40) {
+    assert.equal(pet.trySignal(id,"mouse",held),false);
+    assert.equal(pet.signalBeat.value,"idle");
+  }
+  assert.equal(pet.trySignal(undefined,"mouse",44),false);
+  blocked("echo");
+  for (const held of [500,1800,-2,NaN]) blocked("finWink",held);
+  pet.feed(); blocked();
+  advance(2000);
+  pet.accompany("listen"); blocked(); pet.accompany();
+  pet.resting.value=true; blocked(); pet.resting.value=false;
+  pet.profile.quiet=true; blocked(); pet.profile.quiet=false;
+  pet.paused.value=true; blocked(); pet.paused.value=false;
+  hidden(true); blocked(); hidden(false);
+  assert.equal(pet.trySignal("finWink","mouse",499),false);
+  assert.equal(pet.signalBeat.value,"wait");
+});
+
+test("双击、两组回声、飞吻和撤销在已配置暗号时仍能正常接管", t => {
+  const {pet,advance} = mount(t,true);
+  function tap() {
+    if (!pet.trySignal("finWink","mouse",35)) pet.tap();
+    return pet.actingFace.value;
+  }
+  assert.equal(tap(),"wink"); advance(200);
+  assert.equal(tap(),"shy"); advance(850);
+  assert.equal(tap(),"wink"); advance(220);
+  assert.equal(tap(),"echo"); advance(3000);
+  tap(); advance(950); assert.equal(tap(),"finWink");
+  pet.strokeReply("轻轻蹭一蹭","kiss",4300);
+  assert.equal(pet.actingFace.value,"kiss");
+  advance(4500);
+  for (const takeOver of [() => pet.touch("stroke"), pet.cancelStory, () => {
+    pet.profile.quiet=true; pet.profile.quiet=false;
+  }]) {
+    tap(); advance(950); assert.equal(tap(),"finWink");
+    takeOver();
+    assert.equal(pet.actingFace.value,"normal");
+    advance(3300);
+    assert.equal(pet.actingFace.value,"normal");
+  }
+});

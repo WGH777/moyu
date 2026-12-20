@@ -195,3 +195,29 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
   72%{opacity:1;translate:0 -8%;scale:1.12}
   100%{opacity:1;translate:0;scale:1}
 }
+
+/* The small pearl on the shell indicates an active agreement. The two
+   hand-off beats only appear after the player starts a rhythm. */
+.tools .signal-entry {position:relative}
+.tools .signal-entry.paired:after {content:"";position:absolute;right:1px;top:1px;width:9px;height:9px;border-radius:50%;border:2px solid #fff;background:#12826f}
+.signal-choice {gap:7px}
+.signal-choice span {font-size:21px}
+.heading h2 {display:flex;gap:8px;align-items:center}
+.heading h2 svg {width:30px;height:30px}
+.signal-beats {position:absolute;right:9%;bottom:6%;display:flex;gap:5px;padding:5px 7px;border-radius:25px;background:#fffcefef;pointer-events:none;box-shadow:0 2px 6px #29657722}
+.signal-beats i {width:clamp(8px,1vw,11px);aspect-ratio:1;border-radius:50%;background:#12998d}
+.signal-beats i+i {background:#d1e5df}
+.signal-beats.ready i+i {background:#ff9056;box-shadow:0 0 0 3px #ffbe7473}
+@media(min-width:611px){
+  .tools .signal-entry {width:auto;padding:0 14px;border-radius:26px;gap:6px;color:#215f61;font-weight:700}
+}
+@media(max-width:610px){.signal-entry span {display:none}}
+@media(max-width:475px){
+  .top .identity {min-width:0;overflow:hidden}
+  .top .nameplate {min-width:0}
+  .top .tools {flex-shrink:0}
+  .top .meter .track {min-width:16px}
+  .top:has(.tools button:nth-child(6)) .badge {display:none}
+}
+@media(max-width:390px){.top:has(.tools button:nth-child(6)) .talk span {display:none}}
+@media(max-width:345px){.top:has(.tools button:nth-child(6)) .tools button {width:30px;height:30px;padding:0}}

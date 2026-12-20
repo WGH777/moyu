@@ -13,6 +13,7 @@ import FaceLayer from "../../pet/FaceLayer.vue";
 import { drawStoryProp } from "../../pet/storyProp";
 import { createNaturalBlink } from "../../pet/closedFace";
 import { inside, isStory } from "../../pet/life";
+import { isSignal } from "../../pet/signals";
 
 const props = withDefaults(defineProps<{
   coat?: number;
@@ -20,7 +21,7 @@ const props = withDefaults(defineProps<{
   navigate?: (ms: number) => SwimPose | undefined;
   screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
 }>(), { coat:0, face: "normal", name: "团团" });
-const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: []; approach: [near: boolean]; delight: []; tickle: []; unavailable: [] }>();
+const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: [sweeping:boolean]; approach: [near: boolean]; delight: []; tickle: []; unavailable: [] }>();
 const sleeping = computed(() => props.face === "sleep");
 const visibleFace = computed(() => {
   if (props.face !== "normal") return props.face;
@@ -128,8 +129,8 @@ function assemble(img: HTMLImageElement) {
 const playing = ref(true);
 const assembly = ref(false);
 const reduced = ref(false);
-let host: Window = window;
-const hidden = ref(document.hidden);
+let host: Window = props.screen ?? window;
+const hidden = ref(host.document.hidden);
 const running = computed(() => playing.value && !assembly.value && !reference.value && !reduced.value && !props.quiet && !props.frozen && !hidden.value);
 const mood = ref<Reaction>("relaxed");
 const labels = { relaxed: "放松", curious: "好奇", content: "享受抚摸", surprised: "吓了一跳" };
@@ -368,13 +369,13 @@ function move(event: PointerEvent) {
   lastGaze = performance.now();
   // A single cursor placement before/after a Windows drag is not a
   // stroke. Wait for real motion, including when animation is disabled.
-  if (!props.desktop) emit("touch");
   if (!running.value) {
+    if (!props.desktop) emit("touch", false);
     const sample = quietSample;
     quietSample = { x:event.clientX, y:event.clientY, at:lastGaze };
     if (sample && lastGaze - sample.at < 220
       && Math.hypot(event.clientX - sample.x, event.clientY - sample.y) >= 1) {
-      if (props.desktop) emit("touch");
+      if (props.desktop) emit("touch", true);
       if (lastGaze - lastReward <= 5100) return;
       emit("stroke");
       lastReward = lastGaze;
@@ -383,11 +384,10 @@ function move(event: PointerEvent) {
   }
   if (demo) release();
   const at = event.timeStamp + (host.performance.timeOrigin - performance.timeOrigin);
-  if (motion.move(26 + u * 228, 27 + v * 196, at)) {
-    if (props.desktop) {
-      emit("touch");
-      if (tickle.sample(u, v, at)) emit("tickle");
-    }
+  const sweeping = !!motion.move(26 + u * 228, 27 + v * 196, at);
+  if (!props.desktop || sweeping) emit("touch", sweeping);
+  if (sweeping) {
+    if (props.desktop && tickle.sample(u, v, at)) emit("tickle");
     if (contact.sample(at)) emit("delight");
   }
   schedule();
@@ -456,7 +456,7 @@ watch([running, sleeping, assembly, reduced, () => props.quiet], () => {
 watch(visibleFace, (next, previous) => {
   // On a slow display the picker may close and reopen between two paints.
   // Observe the interruption now, retaining spring positions and velocities.
-  if (isStory(previous)) performanceTrack.step(next, 0);
+  if (isStory(previous) || isSignal(previous)) performanceTrack.step(next, 0);
   if (props.quiet || reduced.value) syncPlayback();
 });
 
@@ -502,8 +502,8 @@ onBeforeUnmount(() => {
             :ref="el => { if (el) tiles.set(part.name, el as HTMLCanvasElement); }"
             :style="position(part)" />
           <FaceLayer ref="faceLayer" v-show="!assembly" />
-          <canvas v-if="visibleFace === 'pocketWarmth' || visibleFace === 'oneMoreBubble'" ref="propTile" class="story-prop"/>
-          <svg v-if="visibleFace === 'inspectBell' || visibleFace === 'pocketWarmth'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
+          <canvas v-if="isSignal(visibleFace) || visibleFace === 'pocketWarmth' || visibleFace === 'oneMoreBubble'" ref="propTile" class="story-prop"/>
+          <svg v-if="visibleFace === 'inspectBell' || visibleFace === 'pocketWarmth' || visibleFace === 'bellDuet'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
             <path fill="#fffdd7" stroke="#ffed89" stroke-width="3" d="M0 -53 Q4 -5 45 0 Q4 5 0 53 Q-4 5 -45 0 Q-4 -5 0 -53Z"/>
             <circle r="10" fill="white"/>
           </svg>

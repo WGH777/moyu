@@ -8,6 +8,31 @@ defineProps<{ icon: string }>();
       <path d="M7 4 Q2 0 2 5 Q2 8 7 11 Q14 6 11 4 Q9 2 7 4" fill="#ff6d72" stroke="#dd5557"/>
       <path d="M14 23 Q20 23 20 29" fill="none"/>
     </g>
+    <g v-else-if="icon==='shell'" stroke="#ae533b" stroke-width="1.8">
+      <path d="M11 31Q-2 18 5 13Q5 7 11 8Q14 3 20 6Q26 3 29 8Q36 7 35 14Q42 19 29 31L24 35H16Z" fill="#ffa384"/>
+      <path d="M7 15L16 27M12 10L18 26M20 8V25M28 10L22 26M33 15L24 27" stroke="#ffedc5" stroke-width="2.9"/>
+      <path d="M10 31Q20 22 30 31L28 35H12Z" fill="#ff8979"/>
+      <circle cx="20" cy="27" r="6" fill="#fffce6"/>
+      <path d="M17 27L19 25" stroke="#ffcb86"/>
+    </g>
+    <g v-else-if="icon==='spark'" stroke-width="1.9">
+      <path d="M18 4Q20 17 32 19Q20 21 18 35Q15 21 3 19Q15 17 18 4Z" stroke="#c87a27" fill="#ffcd49"/>
+      <path d="M31 3V12M26.5 7.5H35.5M8 27V35M4 31H12" stroke="#f69651" stroke-width="3.2"/>
+      <path d="M15 18L17 16" stroke="#fffee3" stroke-width="3"/>
+    </g>
+    <g v-else-if="icon==='pearl'" stroke="#c85673" stroke-width="1.8">
+      <circle cx="18" cy="22" r="15" fill="#ffa4b8"/>
+      <path d="M18 30C15 26 7 23 10 18Q13 14 18 18Q24 13 26 18C29 23 21 27 18 30" fill="#fff9ea" stroke="none"/>
+      <path d="M8 18Q10 12 16 11" stroke="white" stroke-width="2.8"/>
+      <circle cx="33" cy="7" r="4" fill="#ffe3cf"/>
+    </g>
+    <g v-else-if="icon==='bell'" stroke="#9c5c27" stroke-width="2" transform="rotate(14 19 20)">
+      <circle cx="20" cy="7" r="3.7" fill="#ffce76"/>
+      <circle cx="20" cy="30" r="5" fill="#fb9664"/>
+      <path d="M7 29Q3 28 8 23C11 20 7 9 20 9C33 9 29 20 32 23Q37 28 33 29Z" fill="#ffc451"/>
+      <path d="M14 18Q14 14 18 14" stroke="#fffce4" stroke-width="3"/>
+      <path d="M5 12L2 10M34 12L37 10" stroke="#fa8753" stroke-width="3.5"/>
+    </g>
     <g v-else-if="icon==='talk'">
       <path d="M12 5 H28 C34 5 37 9 37 15 V22 Q37 31 28 31 H19 L9 37 L11 30 Q3 28 3 21 V15 Q3 5 12 5Z" fill="#e2faf4"/>
       <path d="M20 26 C16 22 9 18 12 13 Q15 9 20 14 Q25 9 28 13 C31 18 24 22 20 26Z" fill="#fa8082" stroke="none"/>
