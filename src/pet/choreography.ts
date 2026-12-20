@@ -19,6 +19,9 @@ const poses: Record<ActingFace, Partial<Pose>> = {
   inspectBell: {},
   pocketWarmth: {},
   oneMoreBubble: {},
+  finWink: {},
+  lovePearl: {},
+  bellDuet: {},
   echo: {},
   attentive: { near:1.02, far:1, roll:-4, width:26, gape:17, bend:7, fan:3, lift:13, slow:.26 },
   nod: { near:1, far:1, roll:-3, width:28, gape:11, bend:6, fan:3, lift:10, slow:.38 },
@@ -105,11 +108,82 @@ const headDip = [0,0,695,0,1060,1,1190,1,1530,-.18,1880,0,2800,0];
 const echoBeat = [0,0,125,1,270,0,405,.92,560,0,980,0,1105,1,1250,0,1385,.92,1540,0];
 const echoBlush = [0,0,620,.5,1440,1,1800,.9,2200,0];
 const echoGlance = [0,0,520,0,680,-12,830,-12,1040,0,1570,0,1810,9,2180,0];
+// A quick preparation, then two clearly separated strokes. The eye stays
+// closed through the first sweep, not the return of the tail.
+const tilt = [0,0,280,-.45,655,1,935,.94,1410,-.47,1880,.52,2490,0];
+const signalWink = [0,0,305,0,475,1,1050,1,1280,0];
+const swish = [0,0,350,-7,735,17,1160,-13,1570,11,2000,-6,2400,0];
+const smile = [0,0,290,.32,590,1,1750,.93,2520,0];
+const purse = [0,0,310,0,570,1,850,1,1120,0];
+const send = [0,0,710,0,1110,1,1420,.97,1780,0];
+const snuggle = [0,0,1320,0,1610,1,1970,1,2380,0];
+const tapBell = [0,0,265,-.24,590,1,930,-.36,1130,-.24,1420,1,1800,-.36,2280,0];
+const bellTilt = [0,0,265,-2,590,8,930,-3,1130,2,1420,-8,1800,3,2280,0];
+const sparkle = [0,0,530,0,685,1,1020,0,1360,0,1515,1,1910,0];
+const sing = [0,0,536,0,742,1,1050,0,1370,0,1570,1,1920,0];
+const ringTail = [0,0,410,-6,770,11,1260,-8,1600,13,2040,-6,2460,0];
 const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period);
 
 function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace, input?: Stroke) {
   Object.assign(p, neutral, poses[face]);
   switch (face) {
+    case "finWink": {
+      const lean = curve(ms, tilt), wink = curve(ms, signalWink), happy = curve(ms, smile);
+      p.glance = -10 * curve(ms + 115, tilt);
+      p.glanceY = -6 * happy;
+      p.near -= wink;
+      p.far += .055 * wink;
+      p.arch -= 2 * wink;
+      p.width += 17 * happy;
+      p.bend += 14 * happy;
+      p.gape *= 1 - .98 * happy;
+      p.blush = .84 * happy;
+      p.roll = 10 * lean;
+      p.shift = -31 * lean;
+      p.lift = 38 * lean;
+      p.fan = 12 * curve(ms + 90, tilt);
+      p.wag = curve(ms, swish);
+      break;
+    }
+    case "lovePearl": {
+      const puff = curve(ms, purse), reach = curve(ms, send), close = curve(ms, snuggle);
+      const glow = curve(ms, smile);
+      p.glance = -12 * puff - 17 * reach;
+      p.glanceY = 11 * puff - 19 * reach;
+      p.near = (1 - .54 * puff) * (1 - close);
+      p.far = (1 - .46 * puff) * (1 - curve(ms - 55, snuggle));
+      p.pout = puff;
+      p.gape *= (1 - puff) * (1 - .56 * reach) * (1 - close);
+      p.bend += 16 * close - 14 * puff;
+      p.width += 13 * close - 15 * puff;
+      p.blush = Math.max(glow, close);
+      p.curl = .86 * close;
+      p.fan = 9 * reach - 5 * puff;
+      p.wag = -.75 * curve(ms - 60, swish);
+      p.lift = 22 * curve(ms, inhaleAir) - 18 * puff + 36 * reach - 14 * close;
+      p.roll = 7 * reach - 6 * close;
+      p.shift = -33 * reach + 14 * close;
+      p.slow = .65 * close;
+      break;
+    }
+    case "bellDuet": {
+      const beat = curve(ms, tapBell), note = curve(ms, sing), grin = curve(ms, smile);
+      p.peer = Math.max(0, curve(ms + 160, tapBell));
+      p.glint = curve(ms, sparkle);
+      p.near -= note;
+      p.far -= curve(ms - 45, sing);
+      p.arch -= 2 * note;
+      p.gape = 76 - 63 * grin + 76 * note;
+      p.width += 17 * grin;
+      p.bend += 12 * grin;
+      p.blush = .72 * grin;
+      p.fan = 12 * curve(ms + 70, tapBell);
+      p.wag = curve(ms, ringTail);
+      p.lift = -47 * beat + 14 * grin;
+      p.roll = curve(ms, bellTilt);
+      p.squash = -.022 * beat;
+      break;
+    }
     case "pocketWarmth": {
       const look = curve(ms, cheekLook), hold = curve(ms, cradle);
       const tuck = curve(ms, tuckHeart), wink = curve(ms, warmWink);

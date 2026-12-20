@@ -3,13 +3,21 @@ import { onBeforeUnmount } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createWindowDragSession } from "./windowDragSession";
 
-export function useWindowDrag(tap?: () => void, onFailure?: () => void, onDrag?: () => void) {
+type WindowGestures = {
+  tap?: (heldMs: number) => void;
+  interrupted?: () => void;
+  onFailure?: () => void;
+  onDrag?: () => void;
+};
+
+export function useWindowDrag({ tap, interrupted, onFailure, onDrag }: WindowGestures = {}) {
   const session = createWindowDragSession({
     moveWindow: () => {
       onDrag?.();
       return getCurrentWindow().startDragging();
     },
     tap,
+    interrupted,
     failed(error) {
       console.error("启动窗口拖动失败", error);
       onFailure?.();

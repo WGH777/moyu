@@ -5,6 +5,8 @@ import { useWindowDrag } from "./composables/useWindowDrag";
 import { usePetRegion } from "./composables/usePetRegion";
 import Fish from "./components/experiments/TuantuanIdlePreview.vue";
 import CaptionSwitch from "./pet/CaptionSwitch.vue";
+import SignalPanel from "./pet/SignalPanel.vue";
+import { createSignalSettings, isSignal, signals } from "./pet/signals";
 import Lagoon from "./pet/Lagoon.vue";
 import ListeningPanel from "./pet/ListeningPanel.vue";
 import Pearls from "./pet/Pearls.vue";
@@ -23,10 +25,15 @@ const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
 const { profile, stored, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
   quiet, approach, touch, say, strokeReply, express, previewStory, cancelStory, reward, feed: offerMeal, chime, stroke, tap, tickle,
-  resetRhythm, toggleSound } = useCompanion(current, native);
-const { onPointerDown, cancelWindowDrag } = useWindowDrag(tapFish, () => {
-  if (!paused.value) desktop.warn("拖动未成功，请松开鼠标后再试一次");
-}, () => { resetRhythm(); cancelStory(); });
+  resetRhythm, toggleSound, trySignal, signalBeat, resetBeat } = useCompanion(current, native);
+const signalSettings = createSignalSettings();
+const signal = ref(signalSettings.state().active);
+const { onPointerDown, cancelWindowDrag } = useWindowDrag({
+  tap: held => tapFish("mouse", held),
+  interrupted: resetBeat,
+  onDrag: () => { resetRhythm(); cancelStory(); },
+  onFailure: () => { if (!paused.value) desktop.warn("拖动未成功，请松开鼠标后再试一次"); },
+});
 const water = ref<HTMLElement>();
 const swimmer = ref<HTMLElement>();
 const fish = ref<InstanceType<typeof Fish>>();
@@ -37,7 +44,7 @@ const playing = ref(false);
 const score = ref(0);
 const spot = ref({ x: 0, y: 0 });
 const bubble = ref({ x: 25, y: 25 });
-const menu = ref<"settings" | "faces" | "">("");
+const menu = ref<"settings" | "faces" | "signal" | "">("");
 const dragging = ref(false);
 const panel = ref<InstanceType<typeof ListeningPanel>>();
 const talkButton = ref<HTMLButtonElement>();
@@ -45,7 +52,7 @@ const maskError = ref(false);
 const desktop = useDesktopControls(native,
   () => maskError.value || playing.value || (listening.value && !panel.value?.covered),
   event => !!fish.value?.hit(event),
-  () => { cancel(); resetRhythm(); stopVisibleStory(); approach(false); fish.value?.release(); });
+  () => { cancel(); resetBeat(); resetRhythm(); stopVisibleStory(); approach(false); fish.value?.release(); });
 const { inert, notice, pinned, pin, quit } = desktop;
 usePetRegion(native, swimmer,
   () => inert.value && !menu.value && !notice.value && !dragging.value,
@@ -115,7 +122,9 @@ function holdForInteraction() {
   if (native) cancelWindowDrag();
   if (sailing.value) voyage.hold();
 }
-function pet() {
+function pet(sweeping:boolean) {
+  if (!sweeping && isSignal(actingFace.value)) return;
+  if (sweeping && signalBeat.value !== "idle") resetBeat();
   if (native) resetRhythm();
   touch("stroke");
   holdForInteraction();
@@ -148,7 +157,7 @@ function place(x = 0, y = 0) {
 function recenter() { voyage.reset(); place(); }
 function press(e: PointerEvent) {
   if (listening.value && !native) return;
-  if (start || paused.value || !e.isPrimary || e.button !== 0 || !fish.value?.hit(e)) return;
+  if (start || paused.value || !e.isPrimary || e.button !== 0 || !fish.value?.hit(e)) return resetBeat();
   if (native && e.pointerType === "mouse") {
     // Wait for a completed tap. Moving a sleeping pet must not wake it.
     onPointerDown(e);
@@ -161,7 +170,7 @@ function press(e: PointerEvent) {
   start = { mode:"pending", id:e.pointerId, x:e.clientX, y:e.clientY, left:pos.x, top:pos.y, at:e.timeStamp };
   // Keep touch events on the artwork so its stroke handler still receives them.
   try { (e.target as Element).setPointerCapture(e.pointerId); }
-  catch { cancel(); }
+  catch { resetBeat(); cancel(); }
 }
 function move(e: PointerEvent) {
   if (desktop.requested.value) { e.stopPropagation(); return; }
@@ -170,6 +179,7 @@ function move(e: PointerEvent) {
   const dx = e.clientX - start.x, dy = e.clientY - start.y;
   const prior = start.mode;
   start.mode = gesture(prior, e.pointerType === "mouse", Math.hypot(dx, dy), e.timeStamp - start.at);
+  if (prior === "pending" && start.mode !== "pending") resetBeat();
   if (start.mode === "stroke") {
     if (prior === "pending") fish.value?.beginStroke(start.x, start.y, start.at);
     return;
@@ -191,19 +201,22 @@ function cancel() {
 }
 function endGesture(e: PointerEvent) {
   if (start?.id !== e.pointerId) return;
+  resetBeat();
   fish.value?.release();
   cancel();
 }
 function lift(e: PointerEvent) {
   if (!start || start.id !== e.pointerId) return;
   fish.value?.release();
-  const tap = isTap(start.mode, e.pointerType === "mouse",
-    Math.hypot(e.clientX - start.x, e.clientY - start.y), e.timeStamp - start.at);
+  const held = e.timeStamp - start.at;
+  const tap = isTap(start.mode, e.pointerType === "mouse", Math.hypot(e.clientX - start.x, e.clientY - start.y), held);
   cancel();
-  if (tap) tapFish();
+  if (tap) tapFish(e.pointerType,held);
+  else resetBeat();
 }
-function tapFish() {
+function tapFish(input:string, held:number) {
   if (listening.value || paused.value || menu.value) return;
+  if (signal.value && !playing.value && trySignal(signal.value,input,held)) return;
   if (native) {
     if (!playing.value) tap();
     return;
@@ -285,10 +298,11 @@ function pause() {
   cancel();
 }
 function stopVisibleStory() {
-  if (isStory(actingFace.value)) cancelStory();
+  if (isStory(actingFace.value) || isSignal(actingFace.value)) cancelStory();
 }
-async function open(which: "faces" | "settings") {
+async function open(which: "faces" | "settings" | "signal") {
   desktop.hide();
+  resetBeat();
   resetRhythm();
   stopVisibleStory();
   if (which === "faces" && playing.value) play();
@@ -297,9 +311,17 @@ async function open(which: "faces" | "settings") {
   editing.value = profile.name;
   menu.value = which;
   await nextTick();
-  dialog.value?.showModal();
+  if (!dialog.value?.open) dialog.value?.showModal();
+  else if (dialog.value) {
+    dialog.value.scrollTop = 0;
+    dialog.value.querySelector<HTMLButtonElement>(".cross")?.focus({preventScroll:true});
+  }
 }
 function close() { dialog.value?.close(); menu.value = ""; }
+function applySignal() {
+  signal.value = signalSettings.state().active;
+  close();
+}
 function select(pose: Expression) {
   if (swimming.value) voyage.hold();
   close();
@@ -337,8 +359,8 @@ function blur() {
 }
 function cancelHiddenDrag() {
   if (!current.value.document.hidden) return;
-  voyage.forgetPointer();
   if (native) blur();
+  else cancel();
 }
 function setupScreen() {
   motionQuery = current.value.matchMedia("(max-width: 480px) and (max-height: 510px)");
@@ -374,9 +396,9 @@ onBeforeUnmount(() => {
   <div v-if="popup" class="return"><Glyph icon="fish"/><span>{{ profile.name }}正在小窗里陪你</span><button class="done" @click="leave">带回海湾</button></div>
   <Teleport :disabled="!popup" :to="popup?.document.body ?? 'body'">
   <main :class="['bay', 'theme'+profile.theme, { mini, native, paused, quiet, playing, listening:listening && !inert, sailing, resting:asleep }]"
-    @contextmenu="desktop.context" @pointerdown.capture="desktop.outside">
+    @contextmenu="desktop.context" @pointerdown.capture="desktop.outside" @pointercancel.capture="resetBeat">
     <Lagoon v-if="!native" />
-    <header ref="desktopHeader" class="top" :inert="inert">
+    <header ref="desktopHeader" class="top" :inert="inert" @click.capture="resetBeat">
       <button type="button" class="identity" :disabled="listening" aria-label="查看亲密度与设置" @click="open('settings')">
         <span class="badge"><Glyph icon="fish"/></span>
         <span class="nameplate">
@@ -385,6 +407,10 @@ onBeforeUnmount(() => {
         </span>
       </button>
       <div class="tools">
+        <button v-if="!native && !listening && !mini" class="signal-entry" title="我们的暗号" aria-label="我们的暗号"
+          :disabled="paused || playing || meal || maskError" :class="{ paired:signal && !quiet }" @click="open('signal')">
+          <Glyph icon="shell"/><span>暗号</span>
+        </button>
         <button ref="talkButton" v-if="!native && !listening" class="talk" :disabled="paused" title="说说心里话" aria-label="说说心里话" @click="talk">
           <Glyph icon="talk"/><span>说说</span>
         </button>
@@ -397,7 +423,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <div ref="water" class="water" @pointerleave="approach(false); voyage.forgetPointer()" @pointerdown.capture="approach(false)"
-      @pointerdown="waterDown" @pointermove.self="waterMove"
+      @pointerdown="waterDown" @pointerdown.self="resetBeat" @pointermove.self="waterMove"
       @pointerup.self="voyage.finish" @pointercancel.self="voyage.finish" @lostpointercapture.self="voyage.finish"
       :style="{ '--size':profile.size, '--x':spot.x+'px', '--y':spot.y+'px' }">
       <svg v-if="route" class="wake" aria-hidden="true">
@@ -416,12 +442,13 @@ onBeforeUnmount(() => {
       <div ref="swimmer" class="swimmer" :class="petMotion" @pointerenter="voyage.forgetPointer()"
         @pointerdown="press" @pointermove.capture="move" @pointercancel="endGesture" @pointerup="lift" @lostpointercapture="endGesture">
         <div class="drift">
-          <Fish ref="fish" :screen="popup" companion :coat="profile.coat" :name="profile.name" :face="displayFace" :quiet="quiet" :frozen="paused" :eating="meal"
+          <Fish ref="fish" :screen="popup" companion :coat="profile.coat" :name="profile.name" :face="displayFace" :quiet="quiet" :frozen="paused || menu==='signal'" :eating="meal"
             :navigate="sailing ? navigate : undefined" @delight="cuddleKiss" :desktop="native" @tickle="!playing && !menu && tickle()"
             @reaction="reaction = $event" @approach="nearFish" @stroke="stroke" @touch="pet" @unavailable="maskError=true">
             <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
           </Fish>
         </div>
+        <span v-if="signalBeat !== 'idle'" class="signal-beats" :class="signalBeat" aria-hidden="true"><i></i><i></i></span>
         <template v-if="!native">
           <span v-if="gain" class="reward"><Glyph icon="heart"/>+{{ gain }}</span>
           <Pearls v-if="actingFace==='kiss' && !quiet" :key="wishes" :class="{ 'pearl-ring':circle && swimming }"/>
@@ -436,7 +463,7 @@ onBeforeUnmount(() => {
     <footer v-if="listening" class="company" :inert="inert">
       <ListeningPanel ref="panel" :host="current" :name="profile.name" :paused="paused" :moment="moment" @act="accompany" @close="finishTalking"/>
     </footer>
-    <footer v-else :inert="inert">
+    <footer v-else :inert="inert" @click.capture="resetBeat">
       <button v-if="swimming" class="replay" :disabled="paused || meal" @click="replay">
         <Glyph :icon="replayable ? 'replay' : 'heart'"/>{{ replayable ? "再游一遍" : "游个爱心" }}
       </button>
@@ -449,13 +476,16 @@ onBeforeUnmount(() => {
         <button v-if="native" :disabled="paused" @click="talk"><Glyph icon="talk"/>说说</button>
         <button v-else :disabled="paused" @click="open('faces')"><Glyph icon="faces"/>表情</button>
       </nav>
-      <p class="hint" v-if="swimming"><span class="mouse-help">鼠标停在空白水面等我游近 · </span>画线带路 · 画圈有惊喜</p>
+      <p class="hint" v-if="signalBeat !== 'idle' && !mini" role="status">{{ signalBeat === 'wait' ? '第一下收到，等一等…' : '再点一下鱼身，试试我们的暗号' }}</p>
+      <p class="hint" v-else-if="swimming"><span class="mouse-help">鼠标停在空白水面等我游近 · </span>画线带路 · 画圈有惊喜</p>
       <p class="hint" v-else-if="!mini">{{ maskError ? "暂时无法识别鱼身，请使用上方按钮" : playing ? "点亮水里的五颗大泡泡" : "轻划鱼身来抚摸" }}<template v-if="!maskError && !playing"> · <span class="mouse-help">按住拖动换位置</span><span class="touch-help">长按半秒再拖动</span></template></p>
     </footer>
     <dialog ref="dialog" @close="menu=''" @click.self="close" aria-labelledby="panel-title">
       <section>
-        <div class="row heading"><h2 id="panel-title">{{ menu==='faces'?'表情图鉴':'陪伴设置' }}</h2><button class="cross" aria-label="关闭面板" @click="close"><Glyph icon="close"/></button></div>
-        <template v-if="menu==='faces'">
+        <div class="row heading"><h2 id="panel-title"><Glyph v-if="menu==='signal'" icon="shell"/>{{ menu==='faces'?'表情图鉴':menu==='signal'?'我们的暗号':'陪伴设置' }}</h2><button class="cross" aria-label="关闭面板" @click="close"><Glyph icon="close"/></button></div>
+        <SignalPanel v-if="menu==='signal'" :settings="signalSettings" :host="current" :coat="profile.coat" :name="profile.name"
+          :quiet="quiet" @done="applySignal"/>
+        <template v-else-if="menu==='faces'">
           <p>选一个表情，看看{{ profile.name }}的反应。</p>
           <div class="faces">
             <button v-for="pose in expressions" :key="pose" @click="select(pose)">{{ faces[pose] }}</button>
@@ -479,6 +509,9 @@ onBeforeUnmount(() => {
           <div class="row" v-if="!native"><b>海湾</b><button class="chip" v-for="(item,i) in shells" :key="item" :aria-pressed="profile.theme===i" @click="profile.theme=i">{{ item }}</button></div>
           <div class="row"><b>鱼色</b><button class="chip coat" v-for="(item,i) in coats" :key="item.name" :aria-pressed="profile.coat===i" @click="profile.coat=i"><i :style="{background:item.swatch}"/>{{ item.name }}</button></div>
           <div class="row"><b>大小</b><button class="chip" v-for="(item,i) in [0.8,1,1.12]" :key="item" :aria-pressed="profile.size===item" @click="profile.size=item">{{ ['小','中','大'][i] }}</button></div>
+          <div class="row"><b>暗号</b><button class="chip signal-choice" :disabled="paused || playing || meal || maskError" @click="open('signal')">
+            <Glyph icon="shell"/>{{ signal ? signals[signal].name : '约个暗号' }}<span aria-hidden="true">›</span>
+          </button></div>
           <CaptionSwitch v-if="!native" />
           <div class="row"><b>减少动态</b><button class="chip" :disabled="reduced" :aria-pressed="quiet" @click="profile.quiet=!profile.quiet">{{ reduced?'跟随系统':quiet?'已开启':'已关闭' }}</button></div>
           <p v-if="native">右键点鱼身或按 Shift + F10 打开操作，按 Esc 收起。左键按住拖动，轻扫抚摸。试试换个节奏点它。每分钟可喂食一次。</p>

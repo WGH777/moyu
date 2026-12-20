@@ -5,7 +5,8 @@ const interactive =
 
 type DragActions = {
   moveWindow: () => Promise<void>;
-  tap?: () => void;
+  tap?: (heldMs: number) => void;
+  interrupted?: () => void;
   failed: (error: unknown) => void;
 };
 
@@ -42,16 +43,21 @@ export function createWindowDragSession(actions: DragActions) {
     const doc = region.ownerDocument;
     const host = doc.defaultView;
     if (!host || doc.hidden) return;
-    const { pointerId, screenX, screenY } = event;
+    const { pointerId, screenX, screenY, timeStamp } = event;
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };
     const distance = (e: PointerEvent) => Math.hypot(e.screenX - screenX, e.screenY - screenY);
 
-    function stop() {
+    function finish() {
       if (controller.signal.aborted) return;
       controller.abort();
       cleanup = undefined;
       if (region.hasPointerCapture(pointerId)) region.releasePointerCapture(pointerId);
+    }
+
+    function stop() {
+      finish();
+      actions.interrupted?.();
     }
 
     function move(e: PointerEvent) {
@@ -65,8 +71,9 @@ export function createWindowDragSession(actions: DragActions) {
     function up(e: PointerEvent) {
       if (e.pointerId !== pointerId) return;
       const tapped = e.button === 0 && e.buttons === 0 && distance(e) <= dragThreshold;
-      stop();
-      if (tapped) actions.tap?.();
+      if (!tapped) return stop();
+      finish();
+      actions.tap?.(e.timeStamp - timeStamp);
     }
 
     function interrupted(e: PointerEvent) {

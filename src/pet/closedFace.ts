@@ -1,9 +1,10 @@
 import { blinkAt, blinkDurationMs, isStory } from "./life.ts";
+import { isSignal } from "./signals.ts";
 import type { ActingFace, Pose } from "./choreography.ts";
 
 export function createNaturalBlink() {
   let age = Infinity;
-  const scripted = (face: ActingFace) => face === "wink" || isStory(face) || face === "shy" || face === "echo" || face === "nuzzle"
+  const scripted = (face: ActingFace) => face === "wink" || isStory(face) || isSignal(face) || face === "shy" || face === "echo" || face === "nuzzle"
     || face === "drowsy" || face === "yawn" || face === "sleep";
   function request(face: ActingFace) {
     if (!scripted(face)) age = 0;
