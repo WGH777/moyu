@@ -148,6 +148,83 @@ function rig() {
   return { v, enabled, draw, input, style, capture:()=>capture, gifts:()=>gifts };
 }
 
+test("捉迷藏必须主动邀请，画线未松手或已靠岸不能进入，开局清理旧路线", () => {
+  const r = rig(), v = r.v;
+  assert.equal(v.startHide(),false);
+  v.toggle();
+  for (let i=0;i<60;i++) v.step(1000,false);
+  assert.equal(v.hunt.value,undefined);
+  r.draw();
+  assert.equal(v.startHide(),false);
+  assert.equal(r.capture(),2);
+  v.finish(r.input(circle()[0],"pointerup"));
+  assert.ok(v.route.value);
+  assert.ok(v.startHide());
+  assert.equal(v.route.value,"");
+  assert.deepEqual(v.marks.value,[]);
+  assert.equal(v.startHide(),false);
+  v.replay();
+  v.toggle();
+  r.draw();
+  assert.equal(r.capture(),null);
+  assert.equal(v.route.value,"");
+  for (let i=0;i<14;i++) v.step(1000,false);
+  assert.equal(r.gifts(),0);
+  assert.equal(r.style.size,0);
+  assert.equal(v.hunt.value,undefined);
+  assert.equal(v.sailing.value,false);
+  assert.equal(v.startHide(),false);
+  v.toggle();
+  v.toggle();
+  assert.equal(v.startHide(),false);
+});
+
+test("捉迷藏长挂起不快进，暂停、重新测量和继续保持拍子，暂停中能立刻召回", () => {
+  const r=rig(), v=r.v;
+  v.toggle();
+  v.startHide();
+  v.step(1000,false);
+  v.step(1000,false);
+  assert.equal(v.hunt.value.phase,"hidden");
+  v.step(50000,false);
+  assert.equal(v.hunt.value.seconds,10);
+  const frozen=Array.from(r.style);
+  v.step(800,true);
+  v.resize();
+  assert.deepEqual(Array.from(r.style),frozen);
+  v.step(1340,false);
+  assert.equal(v.hunt.value.phase,"peek");
+  v.step(500,true);
+  v.finishHide("called",true);
+  assert.equal(r.style.size,0);
+  assert.equal(v.sailing.value,false);
+  assert.equal(v.expression.value,"normal");
+  assert.equal(v.hunt.value,undefined);
+});
+
+test("找到后再召回可跳过返程，减少动态或切到小窗不留隐藏状态，不补玩", () => {
+  const r=rig(), v=r.v;
+  for (const mode of ["found","called","disable","return"]) {
+    v.toggle();
+    v.startHide();
+    for (let i=0;i<4;i++) v.step(1000,false);
+    if (mode!=="disable") {
+      v.finishHide(mode==="found"?"found":"called");
+      assert.equal(v.hunt.value.seconds,0);
+      v.step(200,false);
+      assert.ok(r.style.size);
+    }
+    if (mode==="disable" || mode==="return") r.enabled.value=false;
+    else v.finishHide("called");
+    r.enabled.value=true;
+    assert.equal(r.style.size,0);
+    assert.equal(v.hunt.value,undefined);
+    assert.equal(v.sailing.value,false);
+    assert.equal(v.step(900,false),undefined);
+  }
+  assert.equal(r.gifts(),0);
+});
+
 test("水面手势只响应起始指针，限制泡泡数量，丢失捕获和取消不会误送爱心", () => {
   const r = rig();
   r.v.toggle();

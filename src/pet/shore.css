@@ -159,11 +159,30 @@ input {padding:0 9px;background:white;border:1px solid #c3dcdf;flex:2}
 @media(max-width:740px){.dock.wide button{width:min(15vw,70px)}}
 @media(max-width:365px){.sailing .hint{font-size:11px}}
 .wake {position:absolute;top:var(--anchor);left:50%;width:1px;height:1px;overflow:visible;pointer-events:none;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.replay {position:absolute;top:-54px;pointer-events:auto;background:var(--paper);box-shadow:var(--lifted);padding:8px 16px;border-radius:24px;font-size:14px;font-weight:700}
+.swim-tools {position:absolute;top:-54px;display:flex;gap:10px}
+.replay {pointer-events:auto;background:var(--paper);box-shadow:var(--lifted);padding:8px 16px;border-radius:24px;font-size:14px;font-weight:700}
 .replay svg {width:22px;height:22px}
-@media(min-width:810px){.replay{top:16px;left:calc(50% + min(24vw,308px) + 44px)}}
-@media(max-height:550px){.replay{top:8px;left:calc(50% + 200px);padding:6px 10px}}
-@media(max-height:550px) and (max-width:640px){.replay{left:auto;right:12px;top:-45px}}
+.replay:hover {background:#ffefc5}
+@media(max-height:550px){.swim-tools{top:-45px}.replay{padding:6px 10px}}
+.hunting .water {overflow:clip;cursor:default}
+.hunting .swimmer {pointer-events:none}
+.peek-target {position:absolute;inset:7% 3%;border-radius:50%;pointer-events:auto}
+.hunting .dock {visibility:hidden}
+.seek-clue {position:absolute;left:clamp(20px,5cqw,70px);top:calc(var(--anchor) + var(--clue-y) - 36px);width:58px;height:36px;pointer-events:none}
+.seek-clue.right {left:auto;right:clamp(20px,5cqw,70px);transform:scaleX(-1)}
+.seek-clue i {
+  position:absolute;bottom:0;width:25px;aspect-ratio:1;border-radius:50%;border:2px solid #fff;
+  background:radial-gradient(circle at 32% 24%,white 0 11%,transparent 16%),linear-gradient(#b1ffff40,#ffffc4c7);
+  box-shadow:inset 0 0 6px white,0 0 12px #a9fff2;animation:seek-rise 1.85s ease-out infinite both
+}
+.seek-clue i:nth-child(2){left:52%;width:14px;animation-delay:.19s}
+.seek-clue i:nth-child(3){left:12%;width:18px;animation-delay:.69s}
+.seek-clue i:nth-child(4){left:69%;width:11px;animation-delay:.94s}
+@keyframes seek-rise {
+  from {transform:scale(.3);opacity:0}
+  12%,58% {opacity:1}
+  to {transform:translate(16px,-28cqh) scale(1.15);opacity:0}
+}
 
 .tools .talk{width:auto;border-radius:28px;padding:0 16px;gap:7px;color:#1d686c;font-size:16px;font-weight:700}
 .listening .identity{opacity:1}
