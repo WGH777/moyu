@@ -1,5 +1,6 @@
-import { provide, type InjectionKey, type Ref, computed, onBeforeUnmount, onMounted, reactive, ref, watch, type ComputedRef } from "vue";
-import { care, growth, holdMs, idleAt, isStory, restore, storageKey, stories, storyDuration,
+import { provide, type InjectionKey, type Ref, computed, onBeforeUnmount, onMounted, ref, watch, type ComputedRef } from "vue";
+import { useProfile } from "./useProfile.ts";
+import { care, growth, holdMs, idleAt, isStory, stories, storyDuration,
   type Face, type IdleFace, type Expression, type QuietStory } from "./life.ts";
 import { responsePose, settlingPose } from "./listeningMotion.ts";
 import type { PerformanceCue } from "./listening";
@@ -12,16 +13,7 @@ import type { Reaction } from "../components/experiments/layeredMotion";
 export const hideLinesKey: InjectionKey<Ref<boolean>> = Symbol("hideLines");
 
 export function useCompanion(current: ComputedRef<Window>, desktop = false) {
-  const stored = ref(true);
-  function read() {
-    try { return localStorage.getItem(storageKey); }
-    catch { stored.value = false; return null; }
-  }
-  const profile = reactive(restore(read(), Date.now()));
-  watch(profile, () => {
-    try { localStorage.setItem(storageKey, JSON.stringify(profile)); stored.value = true; }
-    catch { stored.value = false; }
-  });
+  const { profile, stored, previousCoat, wearCoat } = useProfile();
   const bond = computed(() => growth(profile.points));
   const auto = ref<IdleFace>("normal");
   let pendingStory: QuietStory | undefined;
@@ -378,7 +370,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     pref.removeEventListener("change", preference);
     void context?.close().catch(() => {});
   });
-  return { profile, stored, bond, face, moment, listening, accompany, actingFace, resting, asleep, paused, gain, meal, speech, reaction, reduced,
+  return { profile, stored, previousCoat, wearCoat, bond, face, moment, listening, accompany, actingFace, resting, asleep, paused, gain, meal, speech, reaction, reduced,
     quiet, approach, touch, say, strokeReply, express, previewStory, cancelStory, reward, feed, chime, stroke, tap, tickle,
     resetRhythm: rhythm.reset, toggleSound, trySignal, signalBeat, resetBeat };
 }

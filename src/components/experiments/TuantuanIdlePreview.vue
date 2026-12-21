@@ -21,7 +21,7 @@ const props = withDefaults(defineProps<{
   navigate?: (ms: number) => SwimPose | undefined;
   screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
 }>(), { coat:0, face: "normal", name: "团团" });
-const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: [sweeping:boolean]; approach: [near: boolean]; delight: []; tickle: []; unavailable: [] }>();
+const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: [sweeping:boolean]; approach: [near: boolean]; delight: []; tickle: []; unavailable: []; assembled: [coat:number] }>();
 const sleeping = computed(() => props.face === "sleep");
 const visibleFace = computed(() => {
   if (props.face !== "normal") return props.face;
@@ -119,11 +119,14 @@ function assemble(img: HTMLImageElement) {
       margin, {width,height}, resizing ? fins.get(part.name)?.trail : undefined));
   }
   if (painted !== img && painted instanceof HTMLCanvasElement) painted.width = painted.height = 0;
-  if (ready.value) return;
-  if (!faceLayer.value) throw new Error("无法装配面部");
-  faceLayer.value.init(img);
-  ready.value = true;
-  syncPlayback();
+  if (!ready.value) {
+    if (!faceLayer.value) throw new Error("无法装配面部");
+    faceLayer.value.init(img);
+    ready.value = true;
+    syncPlayback();
+  }
+  if (props.coat && painted === img) emit("unavailable");
+  else emit("assembled", props.coat);
 }
 
 const playing = ref(true);
@@ -462,7 +465,9 @@ watch(visibleFace, (next, previous) => {
 
 const source = ref<HTMLImageElement>();
 watch(() => props.coat, () => {
-  if (source.value && ready.value) assemble(source.value);
+  if (!source.value || !ready.value) return;
+  try { assemble(source.value); }
+  catch { emit("unavailable"); }
 });
 onMounted(() => {
   if (props.desktop) {

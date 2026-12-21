@@ -6,6 +6,7 @@ import { usePetRegion } from "./composables/usePetRegion";
 import Fish from "./components/experiments/TuantuanIdlePreview.vue";
 import CaptionSwitch from "./pet/CaptionSwitch.vue";
 import SignalPanel from "./pet/SignalPanel.vue";
+import WardrobePanel from "./pet/WardrobePanel.vue";
 import { createSignalSettings, isSignal, signals } from "./pet/signals";
 import Lagoon from "./pet/Lagoon.vue";
 import SeekControls from "./pet/SeekControls.vue";
@@ -24,7 +25,7 @@ import "./pet/shore.css";
 const native = isTauri();
 const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
-const { profile, stored, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
+const { profile, stored, previousCoat, wearCoat, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
   quiet, approach, touch, say, strokeReply, express, previewStory, cancelStory, reward, feed: offerMeal, chime, stroke, tap, tickle,
   resetRhythm, toggleSound, trySignal, signalBeat, resetBeat } = useCompanion(current, native);
 const signalSettings = createSignalSettings();
@@ -45,7 +46,9 @@ const playing = ref(false);
 const score = ref(0);
 const spot = ref({ x: 0, y: 0 });
 const bubble = ref({ x: 25, y: 25 });
-const menu = ref<"settings" | "faces" | "signal" | "">("");
+type Panel = "settings" | "faces" | "signal" | "wardrobe";
+const menu = ref<Panel | "">("");
+const wardrobeEntry = ref<HTMLButtonElement>();
 const dragging = ref(false);
 const panel = ref<InstanceType<typeof ListeningPanel>>();
 const talkButton = ref<HTMLButtonElement>();
@@ -315,7 +318,8 @@ function pause() {
 function stopVisibleStory() {
   if (isStory(actingFace.value) || isSignal(actingFace.value)) cancelStory();
 }
-async function open(which: "faces" | "settings" | "signal") {
+async function open(which: Panel) {
+  const returning = menu.value === "wardrobe" && which === "settings";
   if (hunt.value) voyage.reset();
   desktop.hide();
   resetBeat();
@@ -330,7 +334,8 @@ async function open(which: "faces" | "settings" | "signal") {
   if (!dialog.value?.open) dialog.value?.showModal();
   else if (dialog.value) {
     dialog.value.scrollTop = 0;
-    dialog.value.querySelector<HTMLButtonElement>(".cross")?.focus({preventScroll:true});
+    if (returning) wardrobeEntry.value?.focus();
+    else dialog.value.querySelector<HTMLButtonElement>(".cross")?.focus({preventScroll:true});
   }
 }
 function close() { dialog.value?.close(); menu.value = ""; }
@@ -467,7 +472,7 @@ onBeforeUnmount(() => {
       <div ref="swimmer" class="swimmer" :class="petMotion" @pointerenter="voyage.forgetPointer()"
         @pointerdown="press" @pointermove.capture="move" @pointercancel="endGesture" @pointerup="lift" @lostpointercapture="endGesture">
         <div class="drift">
-          <Fish ref="fish" :screen="popup" companion :coat="profile.coat" :name="profile.name" :face="displayFace" :quiet="quiet" :frozen="paused || menu==='signal'" :eating="meal"
+          <Fish ref="fish" :screen="popup" companion :coat="profile.coat" :name="profile.name" :face="displayFace" :quiet="quiet" :frozen="paused || menu==='signal' || menu==='wardrobe'" :eating="meal"
             :navigate="sailing ? navigate : undefined" @delight="cuddleKiss" :desktop="native" @tickle="!hunt && !playing && !menu && tickle()"
             @reaction="reaction = $event" @approach="nearFish" @stroke="!hunt && stroke()" @touch="pet" @unavailable="maskError=true">
             <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -515,10 +520,19 @@ onBeforeUnmount(() => {
       <p class="hint" v-else-if="swimming"><span class="mouse-help">鼠标停在空白水面等我游近 · </span>画线带路 · 画圈有惊喜</p>
       <p class="hint" v-else-if="!mini">{{ maskError ? "暂时无法识别鱼身，请使用上方按钮" : playing ? "点亮水里的五颗大泡泡" : "轻划鱼身来抚摸" }}<template v-if="!maskError && !playing"> · <span class="mouse-help">按住拖动换位置</span><span class="touch-help">长按半秒再拖动</span></template></p>
     </footer>
-    <dialog ref="dialog" @close="menu=''" @click.self="close" aria-labelledby="panel-title">
+    <dialog ref="dialog" :class="{studio:menu==='wardrobe'}" @close="menu=''" @click.self="close" aria-labelledby="panel-title">
       <section>
-        <div class="row heading"><h2 id="panel-title"><Glyph v-if="menu==='signal'" icon="shell"/>{{ menu==='faces'?'表情图鉴':menu==='signal'?'我们的暗号':'陪伴设置' }}</h2><button class="cross" aria-label="关闭面板" @click="close"><Glyph icon="close"/></button></div>
-        <SignalPanel v-if="menu==='signal'" :settings="signalSettings" :host="current" :coat="profile.coat" :name="profile.name"
+        <div class="row heading">
+          <h2 id="panel-title">
+            <Glyph v-if="menu==='signal'" icon="shell"/><Glyph v-if="menu==='wardrobe'" icon="spark"/>
+            {{ menu==='faces'?'表情图鉴':menu==='signal'?'我们的暗号':menu==='wardrobe'?'团团试衣间':'陪伴设置' }}
+          </h2>
+          <button class="cross" aria-label="关闭面板" @click="close"><Glyph icon="close"/></button>
+        </div>
+        <WardrobePanel v-if="menu==='wardrobe'" :coat="profile.coat" :theme="profile.theme" :lights="shells"
+          :name="profile.name" :previous="previousCoat" :wear="wearCoat" :quiet="quiet || paused"
+          :host="current" @back="open('settings')" @done="close"/>
+        <SignalPanel v-else-if="menu==='signal'" :settings="signalSettings" :host="current" :coat="profile.coat" :name="profile.name"
           :quiet="quiet" @done="applySignal"/>
         <template v-else-if="menu==='faces'">
           <p>选一个表情，看看{{ profile.name }}的反应。</p>
@@ -542,7 +556,11 @@ onBeforeUnmount(() => {
           </form>
           <p>亲密度 Lv.{{ bond.level }} · 再攒 {{ 20-bond.progress }} 颗心升级 · 已喂食 {{ profile.meals }} 次</p>
           <div class="row" v-if="!native"><b>海湾</b><button class="chip" v-for="(item,i) in shells" :key="item" :aria-pressed="profile.theme===i" @click="profile.theme=i">{{ item }}</button></div>
-          <div class="row"><b>鱼色</b><button class="chip coat" v-for="(item,i) in coats" :key="item.name" :aria-pressed="profile.coat===i" @click="profile.coat=i"><i :style="{background:item.swatch}"/>{{ item.name }}</button></div>
+          <div class="row"><b>鱼色</b>
+            <button ref="wardrobeEntry" type="button" class="chip coat" @click="open('wardrobe')">
+              <i :style="{background:coats[profile.coat].swatch}"/>{{ coats[profile.coat].name }} · 试衣间 <span aria-hidden="true">›</span>
+            </button>
+          </div>
           <div class="row"><b>大小</b><button class="chip" v-for="(item,i) in [0.8,1,1.12]" :key="item" :aria-pressed="profile.size===item" @click="profile.size=item">{{ ['小','中','大'][i] }}</button></div>
           <div class="row"><b>暗号</b><button class="chip signal-choice" :disabled="paused || playing || meal || maskError" @click="open('signal')">
             <Glyph icon="shell"/>{{ signal ? signals[signal].name : '约个暗号' }}<span aria-hidden="true">›</span>
