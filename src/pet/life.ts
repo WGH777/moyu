@@ -1,4 +1,5 @@
 import type { Moment } from "./bayStories";
+import { details, type Details } from "./outfit.ts";
 import type { Signal } from "./signals";
 // These are poses, not a strip of 16 frames. Playback samples real elapsed time.
 export const faces = {
@@ -73,17 +74,19 @@ export function fresh() {
   return { name: "团团", points: 0, meals: 0, lastMeal: 0, lastCare: 0,
     theme: 0, coat: 0, quiet: false, sound: false, size: 1 };
 }
-export type Profile = ReturnType<typeof fresh>;
+export type Profile = ReturnType<typeof fresh> & { decor?:Details };
 export const storageKey = "moyu.tuantuan.v1";
 export function cleanName(value: string) {
   return Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim()).slice(0, 8).join("") || "团团";
 }
 export function restore(raw: string | null, now: number): Profile {
-  const p = fresh();
+  const p:Profile = fresh();
   try {
     const obj = JSON.parse(raw ?? "null");
     if (!obj || typeof obj !== "object") return p;
     if (typeof obj.name === "string") p.name = cleanName(obj.name);
+    const decor = details(obj.decor);
+    if (decor) p.decor = decor;
     for (const key of ["points", "meals", "lastMeal", "lastCare", "theme", "coat"] as const) {
       const v = obj[key];
       const max = key === "theme" || key === "coat" ? 2 : key.startsWith("last") ? now : 999999;

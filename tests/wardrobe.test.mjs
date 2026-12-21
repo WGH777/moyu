@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { effectScope, nextTick } from "vue";
 import { care, fresh, storageKey } from "../src/pet/life.ts";
+import { original } from "../src/pet/outfit.ts";
 import { useProfile } from "../src/pet/useProfile.ts";
 import { tryTurn, turnMs, useFittingMoves } from "../src/pet/wardrobe.ts";
 import { swimJoints } from "../src/pet/swimming.ts";
 
+const plain = coat => ({...original,coat});
 const saved = { ...fresh(), name:"小满", coat:1, theme:2, points:36, meals:9, size:1.12, quiet:true };
 function session(t, initial=saved, blocked=false) {
   const previous = Object.getOwnPropertyDescriptor(globalThis,"localStorage");
@@ -36,32 +38,32 @@ function session(t, initial=saved, blocked=false) {
 }
 
 test("打开试衣间、原样确认、越界编号和没有记录的撤销均不写入", async t => {
-  const { db, profile, previousCoat, wearCoat } = session(t);
-  for (const value of [1,-1,3,1.5,NaN,"2","undo"]) assert.equal(wearCoat(value),"same");
+  const { db, profile, previousOutfit, wearOutfit } = session(t);
+  for (const value of [1,-1,3,1.5,NaN,"2","undo"]) assert.equal(wearOutfit(value==="undo" ? value : plain(value)),"same");
   await nextTick();
   assert.deepEqual(db.writes,[]);
   assert.deepEqual({...profile},saved);
-  assert.equal(previousCoat.value,undefined);
+  assert.equal(previousOutfit.value,undefined);
 });
 
 test("旧存档外观损坏只退回金橘，换上后写一次，重开不保留撤销历史", async t => {
-  const { db, profile, wearCoat, previousCoat, open } = session(t,{...saved,coat:55});
+  const { db, profile, wearOutfit, previousOutfit, open } = session(t,{...saved,coat:55});
   assert.deepEqual({...profile},{...saved,coat:0});
-  assert.equal(wearCoat(2),"changed");
-  assert.equal(previousCoat.value,0);
+  assert.equal(wearOutfit(plain(2)),"changed");
+  assert.equal(previousOutfit.value?.coat,0);
   await nextTick();
   assert.deepEqual(db.writes,[{...saved,coat:2}]);
   const restart = open();
   assert.equal(restart.profile.coat,2);
-  assert.equal(restart.wearCoat("undo"),"same");
+  assert.equal(restart.wearOutfit("undo"),"same");
   assert.equal(db.writes.length,1);
 });
 
 test("撤销只换回上一步的鱼色，保留后来喂食和改名的进度", async t => {
-  const { db, profile, wearCoat, previousCoat } = session(t);
-  assert.equal(wearCoat(2),"changed");
-  assert.equal(wearCoat(0),"changed");
-  assert.equal(previousCoat.value,2);
+  const { db, profile, wearOutfit, previousOutfit } = session(t);
+  assert.equal(wearOutfit(plain(2)),"changed");
+  assert.equal(wearOutfit(plain(0)),"changed");
+  assert.equal(previousOutfit.value?.coat,2);
   await nextTick();
   assert.deepEqual(db.writes.map(x=>x.coat),[2,0]);
   care(profile,"meal",80000);
@@ -69,8 +71,8 @@ test("撤销只换回上一步的鱼色，保留后来喂食和改名的进度",
   await nextTick();
   const cared={...profile};
   assert.equal(cared.meals,saved.meals+1);
-  assert.equal(wearCoat("undo"),"changed");
-  assert.equal(wearCoat("undo"),"same");
+  assert.equal(wearOutfit("undo"),"changed");
+  assert.equal(wearOutfit("undo"),"same");
   await nextTick();
   assert.deepEqual(db.writes.map(x=>x.coat),[2,0,0,2]);
   assert.deepEqual(db.writes.at(-1),{...cared,coat:2});
@@ -78,22 +80,22 @@ test("撤销只换回上一步的鱼色，保留后来喂食和改名的进度",
 });
 
 test("同一轮修改设置后换色不掉设置也不重复写入", async t => {
-  const { db, profile, wearCoat } = session(t,null);
+  const { db, profile, wearOutfit } = session(t,null);
   profile.size=.8;
-  assert.equal(wearCoat(1),"changed");
+  assert.equal(wearOutfit(plain(1)),"changed");
   await nextTick();
   assert.deepEqual(db.writes,[{...fresh(),size:.8,coat:1}]);
 });
 
 test("换色、还原或撤销写入失败保留原色和撤销机会，喂食不会夹带失败的换色", async t => {
-  const { db, profile, wearCoat, stored, previousCoat } = session(t);
-  assert.equal(wearCoat(2),"changed");
+  const { db, profile, wearOutfit, stored, previousOutfit } = session(t);
+  assert.equal(wearOutfit(plain(2)),"changed");
   await nextTick();
   db.failWrite=true;
   for (const action of [0,1,"undo"]) {
-    assert.equal(wearCoat(action),"blocked");
+    assert.equal(wearOutfit(action==="undo" ? action : plain(action)),"blocked");
     assert.equal(profile.coat,2);
-    assert.equal(previousCoat.value,1);
+    assert.equal(previousOutfit.value?.coat,1);
     assert.equal(stored.value,false);
   }
   db.failWrite=false;
@@ -101,18 +103,18 @@ test("换色、还原或撤销写入失败保留原色和撤销机会，喂食�
   await nextTick();
   assert.deepEqual(db.writes.map(x=>x.coat),[2,2]);
   assert.equal(stored.value,true);
-  assert.equal(wearCoat("undo"),"changed");
+  assert.equal(wearOutfit("undo"),"changed");
   await nextTick();
-  assert.equal(previousCoat.value,undefined);
+  assert.equal(previousOutfit.value,undefined);
   assert.equal(db.writes.at(-1).coat,1);
 });
 
 test("无法读取存档时不盲写，读权限恢复后仍保护已有的成长", async t => {
-  const { db, stored, wearCoat, profile } = session(t,saved,true);
+  const { db, stored, wearOutfit, profile } = session(t,saved,true);
   assert.equal(stored.value,false);
-  assert.equal(wearCoat(1),"blocked");
+  assert.equal(wearOutfit(plain(1)),"blocked");
   db.failRead=false;
-  assert.equal(wearCoat(2),"stale");
+  assert.equal(wearOutfit(plain(2)),"stale");
   care(profile,"pet",10000);
   await nextTick();
   assert.deepEqual(db.writes,[]);
@@ -120,20 +122,20 @@ test("无法读取存档时不盲写，读权限恢复后仍保护已有的成�
 });
 
 test("另一窗口更新或清除存档后，旧窗口不能用撤销和后续互动覆盖它", async t => {
-  const { db, open, wearCoat, previousCoat, profile } = session(t);
-  assert.equal(wearCoat(0),"changed");
+  const { db, open, wearOutfit, previousOutfit, profile } = session(t);
+  assert.equal(wearOutfit(plain(0)),"changed");
   await nextTick();
   const other=open();
   other.profile.name="小秋";
-  assert.equal(other.wearCoat(2),"changed");
+  assert.equal(other.wearOutfit(plain(2)),"changed");
   await nextTick();
-  assert.equal(wearCoat("undo"),"stale");
-  assert.equal(previousCoat.value,1);
+  assert.equal(wearOutfit("undo"),"stale");
+  assert.equal(previousOutfit.value?.coat,1);
   care(profile,"meal",70000);
   await nextTick();
   assert.deepEqual(JSON.parse(db.value),{...saved,name:"小秋",coat:2});
   db.value=null;
-  assert.equal(other.wearCoat("undo"),"stale");
+  assert.equal(other.wearOutfit("undo"),"stale");
   assert.equal(db.value,null);
 });
 
@@ -189,4 +191,72 @@ test("试穿失焦或长时间断帧不补演，下一次从起点开始", () =>
     assert.equal(motion.turning.value,false);
     assert.equal(motion.face.value,"normal");
   }
+});
+
+const summer={coat:2,tail:1,pattern:3,charm:2};
+const snow={coat:1,tail:3,pattern:2,charm:1};
+test("整套装扮一次写入，之后修改试穿对象不会影响存档，重开不保留撤销", async t => {
+  const { db, open, outfit, wearOutfit }=session(t);
+  const trial={...summer,source:"never-save"};
+  assert.equal(wearOutfit(trial),"changed");
+  trial.charm=1;
+  assert.equal(wearOutfit(summer),"same");
+  await nextTick();
+  assert.deepEqual(db.writes,[{...saved,coat:2,decor:{tail:1,pattern:3,charm:2}}]);
+  assert.deepEqual(outfit.value,summer);
+  const next=open();
+  assert.deepEqual(next.outfit.value,summer);
+  assert.equal(next.wearOutfit("undo"),"same");
+});
+
+test("只变化花纹也可撤销，撤销不会收回喂食、海湾和昵称变更", async t => {
+  const { profile, db, outfit, previousOutfit, wearOutfit }=session(t);
+  assert.equal(wearOutfit(snow),"changed");
+  assert.equal(wearOutfit({...snow,pattern:1}),"changed");
+  assert.deepEqual(previousOutfit.value,snow);
+  care(profile,"meal",90000);
+  profile.name="小浪";
+  profile.theme=1;
+  await nextTick();
+  assert.equal(wearOutfit("undo"),"changed");
+  await nextTick();
+  assert.deepEqual(outfit.value,snow);
+  assert.deepEqual(db.writes.at(-1),{...profile,name:"小浪",meals:10,theme:1,decor:{tail:3,pattern:2,charm:1}});
+  assert.equal(wearOutfit("undo"),"same");
+});
+
+test("恢复原画移除全部装饰字段，撤销还原可完整找回四项", async t => {
+  const { db, outfit, wearOutfit }=session(t);
+  assert.equal(wearOutfit(summer),"changed");
+  assert.equal(wearOutfit(original),"changed");
+  await nextTick();
+  assert.deepEqual(db.writes.at(-1),{...saved,coat:0});
+  assert.equal(wearOutfit("undo"),"changed");
+  await nextTick();
+  assert.deepEqual(outfit.value,summer);
+  assert.deepEqual(db.writes[0],db.writes[2]);
+  assert.equal(db.writes.length,3);
+});
+
+test("非法选项、存储受限和旧窗口冲突都不会部分写入装扮或污染成长",async t=>{
+  const { db, outfit, previousOutfit, wearOutfit, profile, open }=session(t);
+  assert.equal(wearOutfit(snow),"changed");
+  await nextTick();
+  assert.equal(wearOutfit({...summer,pattern:99}),"same");
+  db.failWrite=true;
+  for(const action of [summer,original,"undo"]) assert.equal(wearOutfit(action),"blocked");
+  assert.deepEqual(outfit.value,snow);
+  assert.deepEqual(previousOutfit.value,plain(1));
+  db.failWrite=false;
+  care(profile,"pet",20000);
+  await nextTick();
+  assert.deepEqual(db.writes.at(-1).decor,{tail:3,pattern:2,charm:1});
+  const other=open();
+  assert.equal(other.wearOutfit(summer),"changed");
+  assert.equal(wearOutfit("undo"),"stale");
+  assert.equal(wearOutfit(original),"stale");
+  await nextTick();
+  assert.deepEqual(outfit.value,snow);
+  assert.deepEqual(open().outfit.value,summer);
+  assert.equal(db.writes.length,3);
 });

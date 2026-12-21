@@ -1,21 +1,22 @@
-import { reactive, ref, watch } from "vue";
-import { coats } from "./coats.ts";
+import { computed, reactive, ref, shallowRef, watch } from "vue";
+import { details, isOutfit, sameOutfit, worn, type Outfit } from "./outfit.ts";
 import { restore, storageKey } from "./life.ts";
 
-export type CoatAction = number | "undo";
-export type CoatResult = "changed" | "same" | "blocked" | "stale";
+export type OutfitAction = Outfit | "undo";
+export type OutfitResult = "changed" | "same" | "blocked" | "stale";
 
 export function useProfile() {
   const stored = ref(true);
-  const previousCoat = ref<number>();
+  const previousOutfit = shallowRef<Outfit>();
   function read() {
     try { return localStorage.getItem(storageKey); }
     catch { stored.value = false; return undefined; }
   }
   let last = read();
   const profile = reactive(restore(last ?? null, Date.now()));
+  const outfit = computed(() => worn(profile));
 
-  function write(data:string):CoatResult {
+  function write(data:string):OutfitResult {
     // Check the shared snapshot for care saves too. A stale window must
     // not overwrite a newer coat or growth on the next feeding.
     const latest = read();
@@ -42,16 +43,19 @@ export function useProfile() {
     if (next !== last) write(next);
   });
 
-  function wearCoat(action:CoatAction):CoatResult {
-    const next = action === "undo" ? previousCoat.value : action;
-    const before = profile.coat;
-    if (next === undefined || !Number.isInteger(next) || !coats[next] || next === before) return "same";
+  function wearOutfit(action:OutfitAction):OutfitResult {
+    const next = action === "undo" ? previousOutfit.value : action;
+    const before = outfit.value;
+    if (!next || !isOutfit(next) || sameOutfit(next,before)) return "same";
     // Don't let a denied wardrobe choice leak into a later meal save.
-    const result = write(JSON.stringify({ ...profile, coat:next }));
+    const decor = details(next);
+    const result = write(JSON.stringify({ ...profile, coat:next.coat, decor }));
     if (result !== "changed") return result;
-    previousCoat.value = action === "undo" ? undefined : before;
-    profile.coat = next;
+    previousOutfit.value = action === "undo" ? undefined : before;
+    profile.coat = next.coat;
+    if (decor) profile.decor = decor;
+    else delete profile.decor;
     return "changed";
   }
-  return { profile, stored, previousCoat, wearCoat };
+  return { profile, stored, outfit, previousOutfit, wearOutfit };
 }
