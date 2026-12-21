@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Fish from "../components/experiments/TuantuanIdlePreview.vue";
 import PreviewReef from "./PreviewReef.vue";
+import type { Outfit } from "./outfit";
 import Glyph from "./Glyph.vue";
 import { dragThreshold, longPressMs } from "./interaction";
 import { createKnock, firstPause, lastPause, signals, signalDuration,
@@ -10,7 +11,7 @@ import { createKnock, firstPause, lastPause, signals, signalDuration,
 const props = defineProps<{
   settings: ReturnType<typeof createSignalSettings>;
   name: string;
-  coat: number;
+  outfit: Outfit;
   host: Window;
   quiet: boolean;
 }>();
@@ -126,7 +127,7 @@ onBeforeUnmount(() => {
     <div class="cove">
       <PreviewReef/>
       <div class="model" aria-hidden="true">
-        <Fish companion desktop :screen="host" :name="name" :coat="coat" :face="demo"
+        <Fish companion desktop :screen="host" :name="name" :outfit="outfit" :face="demo"
           :quiet="quiet" @unavailable="unavailable=true;stop()"/>
       </div>
       <button type="button" class="rehearse" aria-label="轻点团团练习暗号" :disabled="quiet || unavailable"

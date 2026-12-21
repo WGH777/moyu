@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createLayeredMotion, type Reaction } from "./layeredMotion";
 import original from "../../assets/fish/tuantuan-cropped.png";
 
+import { needsPaint, original as plain, type Outfit } from "../../pet/outfit";
+import { decorate } from "../../pet/outfitArt";
 import { paintCoat } from "../../pet/coats";
 import { artworkPoint, createCuddle } from "../../pet/interaction";
 import { createTickle } from "../../pet/rhythm";
@@ -16,12 +18,13 @@ import { inside, isStory } from "../../pet/life";
 import { isSignal } from "../../pet/signals";
 
 const props = withDefaults(defineProps<{
-  coat?: number;
+  outfit?: Outfit;
+  fitting?: boolean;
   desktop?: boolean;
   navigate?: (ms: number) => SwimPose | undefined;
   screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
-}>(), { coat:0, face: "normal", name: "团团" });
-const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: [sweeping:boolean]; approach: [near: boolean]; delight: []; tickle: []; unavailable: []; assembled: [coat:number] }>();
+}>(), { outfit:() => plain, face: "normal", name: "团团" });
+const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: [sweeping:boolean]; approach: [near: boolean]; delight: []; tickle: []; unavailable: []; assembled: [outfit:Outfit] }>();
 const sleeping = computed(() => props.face === "sleep");
 const visibleFace = computed(() => {
   if (props.face !== "normal") return props.face;
@@ -90,12 +93,24 @@ function selectDetail() {
   requestedScale = dense?.matches ? 1 : medium?.matches ? .5 : 1/3;
 }
 
-// Preserve the original anchors and leave transparent space for flexible tips.
-function assemble(img: HTMLImageElement) {
-  const painted = paintCoat(img,props.coat);
-  const resizing = bitmapScale !== requestedScale;
+// Only the dressing room holds one undressed palette while picking details.
+// Ordinary idle, swimming and signal previews release it after assembly.
+let palette:{coat:number; canvas:HTMLCanvasElement} | undefined;
+function releasePalette() {
+  if (!palette) return;
+  palette.canvas.width = palette.canvas.height = 0;
+  palette = undefined;
+}
+function assemble(img: HTMLImageElement, previous?:Outfit) {
+  if (palette?.coat !== props.outfit.coat) releasePalette();
+  const painted = palette?.canvas ?? paintCoat(img,props.outfit.coat);
+  if (props.fitting && painted instanceof HTMLCanvasElement) {
+    palette = {coat:props.outfit.coat, canvas:painted};
+  }
+  const resized = bitmapScale !== requestedScale;
   bitmapScale = requestedScale;
   for (const part of parts) {
+    if (!resized && previous && !needsPaint(part.name,previous,props.outfit)) continue;
     const [x, y, width, cropHeight] = part.box;
     const margin = finMargin[part.name];
     const height = cropHeight + 2 * margin;
@@ -113,20 +128,22 @@ function assemble(img: HTMLImageElement) {
     ctx.translate(-x, margin - y);
     ctx.clip(paths.get(part.name)!);
     ctx.drawImage(painted, 0, 0);
+    // Apply once, before the fin cache and its mirrored turn copy.
+    decorate(ctx,part.name,props.outfit);
     ctx.restore();
     if (part.name === "tail" && secondTransform && secondTail.value) tailCopy.paint(secondTail.value, ctx.canvas, true);
     if (margin) fins.set(part.name, flexibleFin(ctx, part.pivot[0] - x, part.name === "left" ? -1 : 1,
-      margin, {width,height}, resizing ? fins.get(part.name)?.trail : undefined));
+      margin, {width,height}, fins.get(part.name)?.trail));
   }
-  if (painted !== img && painted instanceof HTMLCanvasElement) painted.width = painted.height = 0;
+  if (!palette && painted instanceof HTMLCanvasElement) painted.width = painted.height = 0;
   if (!ready.value) {
     if (!faceLayer.value) throw new Error("无法装配面部");
     faceLayer.value.init(img);
     ready.value = true;
     syncPlayback();
   }
-  if (props.coat && painted === img) emit("unavailable");
-  else emit("assembled", props.coat);
+  if (props.outfit.coat && painted === img) emit("unavailable");
+  else emit("assembled", props.outfit);
 }
 
 const playing = ref(true);
@@ -464,9 +481,9 @@ watch(visibleFace, (next, previous) => {
 });
 
 const source = ref<HTMLImageElement>();
-watch(() => props.coat, () => {
+watch(() => props.outfit, (_,previous) => {
   if (!source.value || !ready.value) return;
-  try { assemble(source.value); }
+  try { assemble(source.value,previous); }
   catch { emit("unavailable"); }
 });
 onMounted(() => {
@@ -486,6 +503,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stop();
+  releasePalette();
   medium?.removeEventListener("change", selectDetail);
   dense?.removeEventListener("change", selectDetail);
   media?.removeEventListener("change", syncPreference);

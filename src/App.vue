@@ -25,7 +25,7 @@ import "./pet/shore.css";
 const native = isTauri();
 const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
-const { profile, stored, previousCoat, wearCoat, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
+const { profile, stored, outfit, previousOutfit, wearOutfit, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
   quiet, approach, touch, say, strokeReply, express, previewStory, cancelStory, reward, feed: offerMeal, chime, stroke, tap, tickle,
   resetRhythm, toggleSound, trySignal, signalBeat, resetBeat } = useCompanion(current, native);
 const signalSettings = createSignalSettings();
@@ -472,7 +472,7 @@ onBeforeUnmount(() => {
       <div ref="swimmer" class="swimmer" :class="petMotion" @pointerenter="voyage.forgetPointer()"
         @pointerdown="press" @pointermove.capture="move" @pointercancel="endGesture" @pointerup="lift" @lostpointercapture="endGesture">
         <div class="drift">
-          <Fish ref="fish" :screen="popup" companion :coat="profile.coat" :name="profile.name" :face="displayFace" :quiet="quiet" :frozen="paused || menu==='signal' || menu==='wardrobe'" :eating="meal"
+          <Fish ref="fish" :screen="popup" companion :outfit="outfit" :name="profile.name" :face="displayFace" :quiet="quiet" :frozen="paused || menu==='signal' || menu==='wardrobe'" :eating="meal"
             :navigate="sailing ? navigate : undefined" @delight="cuddleKiss" :desktop="native" @tickle="!hunt && !playing && !menu && tickle()"
             @reaction="reaction = $event" @approach="nearFish" @stroke="!hunt && stroke()" @touch="pet" @unavailable="maskError=true">
             <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -529,10 +529,10 @@ onBeforeUnmount(() => {
           </h2>
           <button class="cross" aria-label="关闭面板" @click="close"><Glyph icon="close"/></button>
         </div>
-        <WardrobePanel v-if="menu==='wardrobe'" :coat="profile.coat" :theme="profile.theme" :lights="shells"
-          :name="profile.name" :previous="previousCoat" :wear="wearCoat" :quiet="quiet || paused"
+        <WardrobePanel v-if="menu==='wardrobe'" :outfit="outfit" :theme="profile.theme" :lights="shells"
+          :name="profile.name" :previous="previousOutfit" :wear="wearOutfit" :quiet="quiet || paused"
           :host="current" @back="open('settings')" @done="close"/>
-        <SignalPanel v-else-if="menu==='signal'" :settings="signalSettings" :host="current" :coat="profile.coat" :name="profile.name"
+        <SignalPanel v-else-if="menu==='signal'" :settings="signalSettings" :host="current" :outfit="outfit" :name="profile.name"
           :quiet="quiet" @done="applySignal"/>
         <template v-else-if="menu==='faces'">
           <p>选一个表情，看看{{ profile.name }}的反应。</p>
