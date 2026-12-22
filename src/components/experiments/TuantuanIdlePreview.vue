@@ -4,7 +4,7 @@ import { createLayeredMotion, type Reaction } from "./layeredMotion";
 import original from "../../assets/fish/tuantuan-cropped.png";
 
 import { needsPaint, original as plain, type Outfit } from "../../pet/outfit";
-import { decorate } from "../../pet/outfitArt";
+import { paintTile, parts, tail, type Part } from "../../pet/artwork";
 import { paintCoat } from "../../pet/coats";
 import { artworkPoint, createCuddle } from "../../pet/interaction";
 import { createTickle } from "../../pet/rhythm";
@@ -46,24 +46,6 @@ const ready = ref(false);
 const artwork = ref<HTMLElement>();
 const rightEdge = ref<HTMLElement>();
 const reference = ref(false);
-// The source crop ends halfway through the fan. Follow the painted rays at
-// that edge instead of exposing its straight cut when the fish turns.
-const tail = { name: "tail", pivot: [962,720], box: [830,230,481,898],
-  path: "M909 545 Q984 575 1028 400 L1078 240 H1276 V369 C1304 409 1300 477 1267 524 C1300 553 1303 624 1265 677 C1302 713 1306 806 1238 850 L1270 950 V1128 H918 L906 954 L894 926 L896 912 L836 891 Z" } as const;
-const parts = [
-  tail,
-  { name: "dorsal", pivot: [824,407], box: [490,0,570,610],
-    path: "M546 0 H1052 L1035 370 Q989 545 920 603 L497 319 Z" },
-  // Keep the painted shoulder behind the cheek. The uncovered edge otherwise
-  // opens a gap where the pectoral fins fold in during a long embrace.
-  { name: "left", pivot: [204,850], box: [0,690,242,327],
-    path: "M0 694 L185 703 Q221 734 235 828 L241 995 L175 1009 H0 Z" },
-  { name: "right", pivot: [645,935], box: [590,754,320,374],
-    path: "M606 913 Q689 780 823 766 Q852 878 899 949 L897 1128 H625 L593 1050 Q590 981 606 913 Z" },
-  { name: "torso", pivot: [540,625], box: [0,0,1020,1128],
-    path: "M0 0 H558 L581 275 C752 286 892 421 947 564 C988 663 970 746 932 824 Q917 888 876 930 Q814 839 658 909 L618 921 Q614 1005 642 1057 L650 1128 H166 L175 973 Q229 931 222 849 Q118 796 97 710 H0 Z" },
-] as const;
-type Part = typeof parts[number];
 // Most touches land on the face or torso. Test front to back so those
 // events need no per-fin inverse transforms.
 const hitParts = [...parts].reverse();
@@ -111,26 +93,12 @@ function assemble(img: HTMLImageElement, previous?:Outfit) {
   bitmapScale = requestedScale;
   for (const part of parts) {
     if (!resized && previous && !needsPaint(part.name,previous,props.outfit)) continue;
-    const [x, y, width, cropHeight] = part.box;
+    const [x, , width, cropHeight] = part.box;
     const margin = finMargin[part.name];
     const height = cropHeight + 2 * margin;
     const tile = tiles.get(part.name);
     if (!tile) throw new Error("缺少鱼鳍画布");
-    const cols = Math.ceil(width * bitmapScale), rows = Math.ceil(height * bitmapScale);
-    if (tile.width !== cols) tile.width = cols;
-    if (tile.height !== rows) tile.height = rows;
-    const ctx = tile.getContext("2d");
-    if (!ctx) throw new Error("无法装配鱼鳍");
-    ctx.clearRect(0,0,cols,rows);
-    ctx.save();
-    if (bitmapScale < 1) ctx.imageSmoothingQuality = "high";
-    ctx.scale(cols / width, rows / height);
-    ctx.translate(-x, margin - y);
-    ctx.clip(paths.get(part.name)!);
-    ctx.drawImage(painted, 0, 0);
-    // Apply once, before the fin cache and its mirrored turn copy.
-    decorate(ctx,part.name,props.outfit);
-    ctx.restore();
+    const ctx = paintTile(tile, part, painted, props.outfit, bitmapScale, paths.get(part.name)!);
     if (part.name === "tail" && secondTransform && secondTail.value) tailCopy.paint(secondTail.value, ctx.canvas, true);
     if (margin) fins.set(part.name, flexibleFin(ctx, part.pivot[0] - x, part.name === "left" ? -1 : 1,
       margin, {width,height}, fins.get(part.name)?.trail));
@@ -375,7 +343,7 @@ function notice(event: PointerEvent, local?: ReturnType<typeof locate>) {
   lastGaze = performance.now();
   motion.glance(2 * dx * focus, 2 * dy * focus);
 }
-defineExpose({ hit, preview, release, beginStroke, notice });
+defineExpose({ hit, preview, release, beginStroke, notice, getArtwork:() => source.value });
 
 function move(event: PointerEvent) {
   if (!artwork.value || !mask || props.frozen || hidden.value || assembly.value || reference.value || !playing.value) return;

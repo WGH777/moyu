@@ -39,7 +39,7 @@ export function coatAmount(x:number,y:number) {
   const bell=feather(((x-339)/116)**2 + ((y-995)/109)**2);
   return Math.min(face,flower,bell);
 }
-export function tint(data:Uint8ClampedArray, width:number, coat:number) {
+export function tint(data:Uint8ClampedArray, width:number, coat:number, units=1) {
   const palette=colors[coat];
   if (!palette) return;
   for(let i=0; i<data.length; i+=4) {
@@ -47,7 +47,7 @@ export function tint(data:Uint8ClampedArray, width:number, coat:number) {
     const r=data[i],g=data[i+1],b=data[i+2];
     const chroma=Math.max(r,g,b)-Math.min(r,g,b);
     if (chroma<=4) continue;
-    const amt=coatAmount(i/4%width, Math.floor(i/4/width))*Math.min(1,(chroma-4)/22);
+    const amt=coatAmount(i/4%width*units, Math.floor(i/4/width)*units)*Math.min(1,(chroma-4)/22);
     if (!amt) continue;
     const j=((r*55+g*160+b*41)>>8)*3;
     data[i]=r+(palette[j]-r)*amt;
@@ -56,16 +56,16 @@ export function tint(data:Uint8ClampedArray, width:number, coat:number) {
   }
 }
 
-export function paintCoat(image:HTMLImageElement, coat:number) {
+export function paintCoat(image:HTMLImageElement, coat:number, units=1) {
   if (!colors[coat]) return image;
   const source=document.createElement("canvas");
-  source.width=image.naturalWidth;
-  source.height=image.naturalHeight;
+  source.width=image.naturalWidth/units;
+  source.height=image.naturalHeight/units;
   const ctx=source.getContext("2d",{willReadFrequently:true});
   if (!ctx) return image;
-  ctx.drawImage(image,0,0);
+  ctx.drawImage(image,0,0,source.width,source.height);
   const pixels=ctx.getImageData(0,0,source.width,source.height);
-  tint(pixels.data,source.width,coat);
+  tint(pixels.data,source.width,coat,units);
   ctx.putImageData(pixels,0,0);
   return source;
 }

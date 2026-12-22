@@ -522,16 +522,16 @@ onBeforeUnmount(() => {
     </footer>
     <dialog ref="dialog" :class="{studio:menu==='wardrobe'}" @close="menu=''" @click.self="close" aria-labelledby="panel-title">
       <section>
-        <div class="row heading">
+        <div v-if="menu!=='wardrobe'" class="row heading">
           <h2 id="panel-title">
-            <Glyph v-if="menu==='signal'" icon="shell"/><Glyph v-if="menu==='wardrobe'" icon="spark"/>
-            {{ menu==='faces'?'表情图鉴':menu==='signal'?'我们的暗号':menu==='wardrobe'?'团团试衣间':'陪伴设置' }}
+            <Glyph v-if="menu==='signal'" icon="shell"/>
+            {{ menu==='faces'?'表情图鉴':menu==='signal'?'我们的暗号':'陪伴设置' }}
           </h2>
           <button class="cross" aria-label="关闭面板" @click="close"><Glyph icon="close"/></button>
         </div>
         <WardrobePanel v-if="menu==='wardrobe'" :outfit="outfit" :theme="profile.theme" :lights="shells"
           :name="profile.name" :previous="previousOutfit" :wear="wearOutfit" :quiet="quiet || paused"
-          :host="current" @back="open('settings')" @done="close"/>
+          :host="current" :web="!native" @back="open('settings')" @done="close"/>
         <SignalPanel v-else-if="menu==='signal'" :settings="signalSettings" :host="current" :outfit="outfit" :name="profile.name"
           :quiet="quiet" @done="applySignal"/>
         <template v-else-if="menu==='faces'">
