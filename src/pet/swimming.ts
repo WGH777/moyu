@@ -248,6 +248,15 @@ export function swimJoints(bones: { left:number; right:number; tail:number; dors
 
 export type PartTransform = { x:number; y:number; rotate:number; sx:number; sy:number };
 
+// The leading root (580,275) sits 244 units left of the dorsal pivot.
+// Clockwise rotation lifts that edge ~4.26 units per degree. Allow for
+// the slope of the brow too, keeping the orange overlap behind the head.
+export function dorsalProjection(turn:number, angle:number):PartTransform {
+  const stretch=angle*.003;
+  return { x:-245*turn, y:102*turn+4.55*Math.max(0,angle),
+    rotate:angle, sx:1+stretch, sy:1-stretch*.55 };
+}
+
 // Project two sides of the fan behind the body. Each keeps its own handedness
 // and folds towards the centre, where the torso fully occludes it. The previous
 // single plane passed through zero width when seen head on. Artwork pivot

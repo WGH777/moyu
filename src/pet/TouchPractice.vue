@@ -34,23 +34,17 @@ const failed=ref(false);
         :disabled="!ready || quiet || failed" :aria-pressed="active===key" @click="model?.preview(false,key)">
         <Glyph v-if="key==='bell'" icon="bell"/>
         <Glyph v-else-if="key==='cheek'" icon="faces"/>
+        <Glyph v-else-if="key==='head'" icon="flower"/>
+        <Glyph v-else-if="key==='tail'" icon="tail"/>
         <svg v-else viewBox="0 0 40 40" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <g v-if="key==='head'" stroke="#bc6828" fill="#ffd365">
-            <path d="M15 13C6 0 28 -1 25 13C37 5 43 24 28 23C41 34 20 41 20 28C15 42 -1 30 12 23C-2 23 1 6 15 13Z"/>
-            <circle cx="20" cy="20" r="6" fill="#fffbe3"/>
-          </g>
-          <g v-else-if="key==='belly'" stroke="#ae5432">
+          <g v-if="key==='belly'" stroke="#ae5432">
             <path d="M5 16Q5 7 19 7Q34 5 35 18C39 39 5 39 5 16Z" fill="#ffb06c"/>
             <path d="M6 20Q19 26 35 19C35 38 8 38 6 20Z" fill="#fff6df"/>
             <path d="M11 15V13M26 15V13M16 16Q18 20 21 16M2 8L5 4M35 5L38 9" fill="none" stroke-width="2.5"/>
           </g>
-          <g v-else-if="key==='dorsal'" stroke="#267789">
+          <g v-else stroke="#267789">
             <path d="M4 30Q8 9 26 5Q32 5 31 12Q37 13 34 21Q37 27 31 32Q14 28 4 30Z" fill="#71dccc"/>
             <path d="M11 26Q15 17 24 12M17 26Q20 21 28 19M23 26L29 25" fill="none" stroke="#e4ffed"/>
-          </g>
-          <g v-else stroke="#895493">
-            <path d="M5 20C13 20 22 -1 33 6Q39 12 31 20Q38 30 31 34C20 39 14 22 5 23Z" fill="#dca5df"/>
-            <path d="M13 21L28 12M13 21L29 27M13 21L25 20" stroke="#fff0dc"/>
           </g>
         </svg>
         {{ item.name }}

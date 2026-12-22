@@ -9,7 +9,7 @@ import { paintCoat } from "../../pet/coats";
 import { artworkPoint, createCuddle } from "../../pet/interaction";
 import { contactAt, practicePoint, type Area, type Contact } from "../../pet/touchAreas";
 import { createTickle } from "../../pet/rhythm";
-import { project, swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
+import { dorsalProjection, project, swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
 import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
 import { calmDelayMs, createDrawClock, createPerformance, desktopIdle, gazeHoldMs, joints, type ActingFace } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
@@ -27,7 +27,7 @@ const props = withDefaults(defineProps<{
   screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
 }>(), { outfit:() => plain, face: "normal", name: "团团" });
 const emit = defineEmits<{
-  reaction: [mood: Reaction]; stroke: []; touch: [sweeping:boolean]; approach: [near: boolean];
+  reaction: [mood: Reaction]; stroke: []; touch: [sweeping:boolean,area?:Area]; approach: [near: boolean];
   delight: []; tickle: []; unavailable: []; assembled: [outfit:Outfit]; feeling:[area?:Area];
 }>();
 const sleeping = computed(() => props.face === "sleep");
@@ -299,10 +299,11 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
         secondTransform = secondary;
         tileTransform(secondTail.value, secondary, tail);
       } else tailCopy.hide(!swim);
+    } else if (name === "dorsal") {
+      transform = dorsalProjection(turn,angle);
     } else {
       const stretch = angle * .003;
-      const bank = name === "dorsal" ? turn : 0;
-      transform = { x:-245 * bank, y:102 * bank, rotate:angle, sx:1 + stretch, sy:1 - stretch * .55 };
+      transform = { x:0, y:0, rotate:angle, sx:1 + stretch, sy:1 - stretch * .55 };
     }
     if (!reset) transforms.set(name, transform);
     if (reset) tile.style.transform = "";
@@ -420,7 +421,8 @@ function move(event: PointerEvent) {
   if (demo) release();
   const at = event.timeStamp + (host.performance.timeOrigin - performance.timeOrigin);
   const sweeping = !!motion.move(26 + u * 228, 27 + v * 196, at, target);
-  if (!props.desktop || sweeping) emit("touch", sweeping);
+  if (!props.practice && (!props.desktop || sweeping))
+    emit("touch", sweeping, sweeping ? motion.sustainedArea(target) : undefined);
   if (sweeping && !props.practice) {
     if (props.desktop && tickle.sample(u, v, at)) emit("tickle");
     if (contact.sample(at)) emit("delight");
@@ -541,8 +543,10 @@ onBeforeUnmount(() => {
             :ref="el => { if (el) tiles.set(part.name, el as HTMLCanvasElement); }"
             :style="position(part)" />
           <FaceLayer ref="faceLayer" v-show="!assembly" />
-          <canvas v-if="isSignal(visibleFace) || visibleFace === 'pocketWarmth' || visibleFace === 'oneMoreBubble'" ref="propTile" class="story-prop"/>
-          <svg v-if="bellTouched || visibleFace === 'inspectBell' || visibleFace === 'pocketWarmth' || visibleFace === 'bellDuet'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
+          <canvas v-if="isSignal(visibleFace) || visibleFace === 'pocketWarmth' || visibleFace === 'oneMoreBubble' ||
+            visibleFace === 'tidyFlower' || visibleFace === 'bellEcho'" ref="propTile" class="story-prop"/>
+          <svg v-if="bellTouched || visibleFace === 'inspectBell' || visibleFace === 'pocketWarmth' || visibleFace === 'bellDuet' ||
+            visibleFace === 'bellEcho'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
             <path fill="#fffdd7" stroke="#ffed89" stroke-width="3" d="M0 -53 Q4 -5 45 0 Q4 5 0 53 Q-4 5 -45 0 Q-4 -5 0 -53Z"/>
             <circle r="10" fill="white"/>
           </svg>

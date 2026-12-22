@@ -1,6 +1,7 @@
 import type { Moment } from "./bayStories";
 import { details, type Details } from "./outfit.ts";
 import type { Signal } from "./signals";
+import { isHabit, type Habit } from "./habits.ts";
 // These are poses, not a strip of 16 frames. Playback samples real elapsed time.
 export const faces = {
   joy: "大笑", snug: "满足", puzzled: "疑惑", tears: "委屈",
@@ -17,10 +18,10 @@ export const quietStories = {
   oneMoreBubble: { moment: "bubbles", title: "第六颗泡泡" },
   inspectBell: { moment: "meal", title: "谁的铃铛" },
 } as const satisfies Record<string, { moment: Moment; title: string }>;
-export type QuietStory = keyof typeof quietStories;
+export type QuietStory = keyof typeof quietStories | Habit;
 export const storyDuration = 3000;
 export function isStory(face: string): face is QuietStory {
-  return Object.prototype.hasOwnProperty.call(quietStories, face);
+  return isHabit(face) || Object.prototype.hasOwnProperty.call(quietStories, face);
 }
 export type IdleFace = Face | QuietStory | Signal;
 export const expressions = Object.keys(faces) as Expression[];
@@ -54,7 +55,9 @@ export function idleAt(ms: number, last: Moment = "shell", story?: QuietStory, s
   if (ms >= 89600) return "yawn";
   if (ms >= 81000) return "drowsy";
   if (skipGesture || ms < 42000 || ms >= 42000 + storyDuration) return "normal";
-  if (story && quietStories[story].moment === last) return story;
+  // A sustained stroke can happen between two care events. Its gesture
+  // does not change the conversation topic or need a new point.
+  if (story && (isHabit(story) || quietStories[story].moment === last)) return story;
   const gesture = idleGestures[last];
   return gesture[ms < (gesture[0] === "wink" ? 43100 : 43800) ? 0 : 1];
 }

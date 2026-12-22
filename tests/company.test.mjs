@@ -4,6 +4,7 @@ import { createRenderer, inject, h, nextTick, shallowRef } from "vue";
 import { hideLinesKey, useCompanion } from "../src/pet/useCompanion.ts";
 import { fresh, storageKey } from "../src/pet/life.ts";
 import { listen } from "../src/pet/listening.ts";
+import { isHabit } from "../src/pet/habits.ts";
 
 // Mount the same Vue lifecycle and watchers with a deterministic foreground
 // clock, a write spy and a minimal host node. No WebView or OS is simulated.
@@ -53,6 +54,115 @@ function mount(t, desktop=false) {
   return { pet, writes, hidden, polling:()=>!!tick, calls:()=>calls, firstDue:()=>firstDue,
     blur:()=>current.value.dispatchEvent(new Event("blur")), advance(delta){ ms+=delta;tick?.(); } };
 }
+
+for (const desktop of [false,true]) test((desktop?"桌宠":"海湾")+"只在前台空闲时演一次小习惯，不加分、不留档",async t=>{
+  const {pet,advance,hidden,polling,writes}=mount(t,desktop);
+  pet.stroke();
+  await nextTick();
+  assert.equal(writes.length,1);
+  pet.touch("stroke","head");
+  advance(41200);
+  hidden(true); advance(80000); hidden(false);
+  advance(799);
+  assert.equal(pet.actingFace.value,"normal");
+  advance(1);
+  assert.equal(pet.actingFace.value,"tidyFlower");
+  pet.paused.value=true; advance(75000); pet.paused.value=false;
+  advance(2999);
+  assert.equal(pet.actingFace.value,"tidyFlower");
+  assert.equal(pet.speech.value,"");
+  assert.equal(pet.gain.value,0);
+  advance(1);
+  assert.equal(pet.actingFace.value,"normal");
+  advance(47000);
+  assert.ok(pet.asleep.value);
+  assert.equal(polling(),!desktop);
+  await nextTick();
+  assert.equal(pet.profile.points,1);
+  assert.equal(writes.length,1);
+});
+
+test("同一次长抚取最后达标部位，升级、飞吻和短暂越界保留它，新一轮短抚不会沿用",t=>{
+  const {pet,advance}=mount(t);
+  pet.profile.points=19;
+  pet.touch("stroke","head");
+  advance(120);
+  pet.touch("stroke","tail");
+  advance(120);
+  pet.stroke();
+  assert.match(pet.speech.value,/升级/);
+  for (let i=0;i<20;i++) { advance(150); pet.touch("stroke"); }
+  pet.strokeReply("亲亲","kiss",4300);
+  assert.equal(pet.actingFace.value,"kiss");
+  advance(42000);
+  assert.equal(pet.actingFace.value,"cheekyTail");
+  pet.touch("stroke","belly");
+  advance(221);
+  pet.touch("stroke");
+  pet.stroke();
+  advance(42000);
+  assert.equal(pet.actingFace.value,"pocketWarmth");
+});
+
+test("本次开关撤销预约和正在播放的自动动作，保留手动试看，无存档",async t=>{
+  const {pet,advance,writes}=mount(t);
+  pet.touch("stroke","bell");
+  pet.habitsEnabled.value=false;
+  pet.habitsEnabled.value=true;
+  advance(42000);
+  assert.ok(!isHabit(pet.actingFace.value));
+  pet.touch("stroke","cheek");
+  advance(42000);
+  assert.equal(pet.actingFace.value,"stifleLaugh");
+  pet.habitsEnabled.value=false;
+  assert.equal(pet.actingFace.value,"normal");
+  advance(500);
+  assert.equal(pet.actingFace.value,"normal");
+  pet.previewStory("bellEcho");
+  assert.equal(pet.actingFace.value,"bellEcho");
+  advance(3000);
+  pet.touch("stroke","dorsal");
+  advance(42000);
+  assert.ok(!isHabit(pet.actingFace.value));
+  await nextTick();
+  assert.deepEqual(writes,[]);
+});
+
+test("拖动和减少动态取消表演，重新打开不会补演，入睡时间不推迟",t=>{
+  const {pet,advance}=mount(t,true);
+  for (const stop of [pet.cancelStory,()=>{
+    pet.profile.quiet=true;
+    pet.previewStory("cheekyTail");
+    pet.profile.quiet=false;
+  }]) {
+    pet.touch("stroke","bell");
+    advance(42500);
+    assert.equal(pet.actingFace.value,"bellEcho");
+    stop();
+    advance(1000);
+    assert.equal(pet.actingFace.value,"normal");
+    advance(48500);
+    assert.ok(pet.asleep.value);
+  }
+});
+
+test("新的进食与游戏接管待机故事，切后台错过整段也不重播",t=>{
+  const {pet,advance,hidden}=mount(t);
+  pet.touch("stroke","tail");
+  pet.feed();
+  pet.habitsEnabled.value=false;
+  advance(42000);
+  assert.equal(pet.actingFace.value,"inspectBell");
+  pet.habitsEnabled.value=true;
+  pet.touch("stroke","dorsal");
+  pet.reward("play");
+  advance(42000);
+  assert.equal(pet.actingFace.value,"oneMoreBubble");
+  pet.touch("stroke","head");
+  advance(46000);
+  hidden(true); advance(50000); hidden(false);
+  assert.equal(pet.actingFace.value,"normal");
+});
 
 test("两次状态检查之间被叫醒，立即回应并按原来时间收尾，挂起可取消等待",t=>{
   const {pet,advance,firstDue,polling,hidden}=mount(t,true);

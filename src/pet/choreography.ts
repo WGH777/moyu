@@ -1,5 +1,6 @@
 import type { IdleFace } from "./life";
 import { respond } from "./touchAreas.ts";
+import { performHabit } from "./habitMotion.ts";
 import type { createLayeredMotion } from "../components/experiments/layeredMotion";
 
 export type ActingFace = IdleFace | "attentive" | "tender" | "still" | "nod" | "embrace" | "nuzzle";
@@ -20,6 +21,10 @@ const poses: Record<ActingFace, Partial<Pose>> = {
   inspectBell: {},
   pocketWarmth: {},
   oneMoreBubble: {},
+  tidyFlower: {},
+  stifleLaugh: {},
+  cheekyTail: {},
+  bellEcho: {},
   finWink: {},
   lovePearl: {},
   bellDuet: {},
@@ -128,6 +133,9 @@ const wave = (ms: number, period: number) => Math.sin(ms * Math.PI * 2 / period)
 function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace, input?: Stroke) {
   Object.assign(p, neutral, poses[face]);
   switch (face) {
+    case "tidyFlower": case "stifleLaugh": case "cheekyTail": case "bellEcho":
+      performHabit(p,face,ms);
+      break;
     case "finWink": {
       const lean = curve(ms, tilt), wink = curve(ms, signalWink), happy = curve(ms, smile);
       p.glance = -10 * curve(ms + 115, tilt);

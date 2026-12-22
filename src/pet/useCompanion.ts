@@ -9,6 +9,8 @@ import { createPlayClock, longPressMs } from "./interaction.ts";
 import { createTapRhythm } from "./rhythm.ts";
 import { createKnock, isSignal, signalDuration, type Beat, type Signal } from "./signals.ts";
 import type { Reaction } from "../components/experiments/layeredMotion";
+import { habitFor, isHabit } from "./habits.ts";
+import type { Area } from "./touchAreas";
 
 export const hideLinesKey: InjectionKey<Ref<boolean>> = Symbol("hideLines");
 
@@ -17,6 +19,7 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   const bond = computed(() => growth(profile.points));
   const auto = ref<IdleFace>("normal");
   let pendingStory: QuietStory | undefined;
+  const habitsEnabled = ref(true);
   let skipGesture = false;
   const reaction = ref<Reaction>("relaxed");
   // A smile earned by stroking may yield to a sudden sweep. A face the
@@ -143,13 +146,24 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
       skipGesture = true;
     }
   }
-  function touch(source?: "stroke") {
+  watch(habitsEnabled, enabled => {
+    if (enabled) return;
+    if (isHabit(pendingStory)) pendingStory = undefined;
+    if (isHabit(auto.value)) {
+      auto.value = "normal";
+      skipGesture = true;
+    }
+  }, { flush:"sync" });
+  function touch(source?: "stroke", area?:Area) {
     dismissGreeting();
     leave();
     const now = clock.now();
     // Pointer samples keep arriving between the less frequent care events.
     // Keep the current stroke's cue, never an earlier game or meal.
-    if (source !== "stroke" || now - lastInput > holdMs || pendingStory !== "pocketWarmth") pendingStory = undefined;
+    if (source !== "stroke" || now - lastInput > holdMs ||
+        (pendingStory !== "pocketWarmth" && !isHabit(pendingStory))) pendingStory = undefined;
+    if (source === "stroke" && area && habitsEnabled.value && !quiet.value && !listening.value &&
+        !meal.value && !paused.value && !current.value.document.hidden) pendingStory = habitFor(area);
     if (isStory(shown.value) || isSignal(shown.value)) shown.value = "normal";
     skipGesture = false;
     lastInput = now;
@@ -221,9 +235,13 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
     if (listening.value) return;
     rhythm.reset();
     resetBeat();
+    // A care pulse during a long stroke can also announce a level-up.
+    // Preserve the qualified gesture across that pulse, never a stale one.
+    const habit = isHabit(pendingStory) && clock.now()-lastInput<=holdMs ? pendingStory : undefined;
     touch();
     if (shown.value === "normal") show("嗯～就是这里！", "stroke", 950);
     const { earned } = reward("pet");
+    if (habit) pendingStory = habit;
     if (earned) chime(490);
   }
   function trySignal(id: Signal | undefined, input: string, held: number) {
@@ -372,5 +390,5 @@ export function useCompanion(current: ComputedRef<Window>, desktop = false) {
   });
   return { profile, stored, outfit, previousOutfit, wearOutfit, bond, face, moment, listening, accompany, actingFace, resting, asleep, paused, gain, meal, speech, reaction, reduced,
     quiet, approach, touch, say, strokeReply, express, previewStory, cancelStory, reward, feed, chime, stroke, tap, tickle,
-    resetRhythm: rhythm.reset, toggleSound, trySignal, signalBeat, resetBeat };
+    resetRhythm: rhythm.reset, toggleSound, trySignal, signalBeat, resetBeat, habitsEnabled };
 }

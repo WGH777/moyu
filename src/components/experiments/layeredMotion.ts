@@ -1,5 +1,6 @@
 import { holdMs as HOLD_MS } from "../../pet/life.ts";
 import { createContactTrack, type Contact } from "../../pet/touchAreas.ts";
+import { lingerMs } from "../../pet/habits.ts";
 
 // All coordinates are in the preview's 280px design space, time in milliseconds.
 export type Reaction = "relaxed" | "curious" | "content" | "surprised";
@@ -84,6 +85,15 @@ export function createLayeredMotion() {
     return true;
   }
 
+  // Sample only on accepted travel. Holding the pointer still, the grace
+  // period after movement and a startled sweep cannot qualify a habit.
+  function sustainedArea(target:Contact) {
+    if (swept || stroke === -Infinity || stroke-surprise<300) return;
+    const region=contact.sample(stroke);
+    if (region && region.age>=lingerMs && region.area===target.area && region.side===target.side)
+      return region.area;
+  }
+
   function leave() {
     contact.clear();
     // A fast pass can cross the whole body between two frames. Let the short
@@ -143,5 +153,5 @@ export function createLayeredMotion() {
       beat: energy * Math.sin(phase), nuzzle: nuzzling };
   }
 
-  return { move, leave, release, glance, step };
+  return { move, leave, release, glance, step, sustainedArea };
 }
