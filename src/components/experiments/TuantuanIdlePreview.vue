@@ -7,8 +7,9 @@ import { needsPaint, original as plain, type Outfit } from "../../pet/outfit";
 import { paintTile, parts, tail, type Part } from "../../pet/artwork";
 import { paintCoat } from "../../pet/coats";
 import { artworkPoint, createCuddle } from "../../pet/interaction";
+import { contactAt, practicePoint, type Area, type Contact } from "../../pet/touchAreas";
 import { createTickle } from "../../pet/rhythm";
-import { swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
+import { project, swimJoints, tailProjection, unproject, type SwimPose, type PartTransform } from "../../pet/swimming";
 import { createTailCopy, flexibleFin, finMargin } from "../../pet/finMotion";
 import { calmDelayMs, createDrawClock, createPerformance, desktopIdle, gazeHoldMs, joints, type ActingFace } from "../../pet/choreography";
 import FaceLayer from "../../pet/FaceLayer.vue";
@@ -20,11 +21,15 @@ import { isSignal } from "../../pet/signals";
 const props = withDefaults(defineProps<{
   outfit?: Outfit;
   fitting?: boolean;
+  practice?: boolean;
   desktop?: boolean;
   navigate?: (ms: number) => SwimPose | undefined;
   screen?: Window; companion?: boolean; face?: ActingFace; quiet?: boolean; frozen?: boolean; eating?: boolean; name?: string;
 }>(), { outfit:() => plain, face: "normal", name: "团团" });
-const emit = defineEmits<{ reaction: [mood: Reaction]; stroke: []; touch: [sweeping:boolean]; approach: [near: boolean]; delight: []; tickle: []; unavailable: []; assembled: [outfit:Outfit] }>();
+const emit = defineEmits<{
+  reaction: [mood: Reaction]; stroke: []; touch: [sweeping:boolean]; approach: [near: boolean];
+  delight: []; tickle: []; unavailable: []; assembled: [outfit:Outfit]; feeling:[area?:Area];
+}>();
 const sleeping = computed(() => props.face === "sleep");
 const visibleFace = computed(() => {
   if (props.face !== "normal") return props.face;
@@ -40,6 +45,7 @@ const secondTail = ref<HTMLCanvasElement>();
 const tailCopy = createTailCopy();
 let secondTransform: PartTransform | undefined;
 const bellLight = ref<SVGSVGElement>();
+const bellTouched = ref(false);
 const propTile = ref<HTMLCanvasElement>();
 const faceLayer = ref<InstanceType<typeof FaceLayer>>();
 const ready = ref(false);
@@ -133,7 +139,37 @@ const naturalBlink = createNaturalBlink();
 let blinkTimer = 0;
 let lastGaze = -Infinity;
 let quietSample: { x: number; y: number; at: number } | undefined;
-let demo: { fast: boolean; start: number } | undefined;
+let demo: { fast: boolean; start: number; area?:Area } | undefined;
+const guidePoint = ref<HTMLElement>();
+let feeling:Area|undefined;
+function report(area?:Area) {
+  if (feeling===area) return;
+  feeling=area;
+  emit("feeling",area);
+}
+
+function rehearse(area:Area, elapsed:number, now:number) {
+  const point=practicePoint(area,elapsed);
+  const {x,y,part}=point;
+  motion.move(26+x*228/1311,27+y*196/1128,now,contactAt(part,x,y));
+  return point;
+}
+
+function showGuide(sample:ReturnType<typeof practicePoint>) {
+  if (!guidePoint.value) return;
+  // Reverse the hit test. The parent already carries the trunk transform.
+  const {part,x,y}=sample;
+  const joint=transforms.get(part);
+  let point={x,y};
+  if (joint) {
+    const layer=parts.find(p=>p.name===part)!;
+    point.y+=fins.get(part)?.offsetAt(x-layer.box[0]) ?? 0;
+    point=project(point,layer.pivot,joint);
+  }
+  guidePoint.value.style.display="block";
+  guidePoint.value.style.left=point.x/1311*100+"%";
+  guidePoint.value.style.top=point.y/1128*100+"%";
+}
 let media: MediaQueryList | undefined;
 let mask: ImageData | undefined;
 const maskWidth = 328;
@@ -182,9 +218,13 @@ function tick(now: number) {
   const dt = drawClock.step(now, !demo && (idle || (sleeping.value && settledSleep)));
   if (dt === undefined) return schedule();
   if (now - lastGaze > gazeHoldMs && !demo) motion.leave();
+  let guide;
   if (demo) {
     const elapsed = Math.max(0, now - demo.start);
-    if (demo.fast && elapsed < 420) {
+    if (demo.area) {
+      if (elapsed<2100) guide=rehearse(demo.area,elapsed,now);
+      else release();
+    } else if (demo.fast && elapsed < 420) {
       // End the sweep at a fixed sample time, even when rendering is delayed.
       const t = Math.min(elapsed, 90);
       motion.move(74 + t * 1.25, 132, demo.start + t);
@@ -194,13 +234,15 @@ function tick(now: number) {
       motion.release();
     }
   }
-  const pose = motion.step(now, dt, props.companion && !demo && !props.eating && props.face === "normal");
+  const pose = motion.step(now, dt, props.companion && !props.practice && !demo && !props.eating && props.face === "normal");
+  if (props.practice) report(demo?.area ?? pose.touch?.area);
   mood.value = pose.mood;
-  if (!demo && pose.mood === "content" && now - lastReward > 5100) {
+  if (!props.practice && !demo && pose.mood === "content" && now - lastReward > 5100) {
     lastReward = now;
     emit("stroke");
   }
   paint(pose, dt, naturalBlink.step(pose.nuzzle ? "nuzzle" : visibleFace.value, dt));
+  if (guide) showGuide(guide);
   schedule();
 }
 
@@ -220,6 +262,7 @@ function paint(input: ReturnType<typeof motion.step>, dt: number, blink: number,
   const bones = joints(pose, phase, input);
   const reset = still || assembly.value;
   if (propTile.value) drawStoryProp(propTile.value, face, reset ? 0 : elapsed, bitmapScale);
+  bellTouched.value = !reset && face==="snug" && input.touch?.area==="bell" && pose.glint>.001;
   if (bellLight.value) {
     // Draw over the painted highlight at (318,956), inside the moving rig.
     // The pose clock handles pause, hiding and interruption for the light.
@@ -287,6 +330,8 @@ function leave() {
 
 function release() {
   endContact();
+  if (guidePoint.value) guidePoint.value.style.display="none";
+  report();
   demo = undefined;
   motion.release();
   if (mood.value !== "relaxed") schedule();
@@ -300,27 +345,28 @@ function hit(event: Pick<PointerEvent, "clientX" | "clientY">) {
   const local = locate(event);
   return local && paintedAt(local) ? local : undefined;
 }
-function paintedAt({ u, v }: { u: number; v: number }) {
-  if (!mask) return false;
-  if (reference.value || assembly.value) return inside(mask, u, v);
+function paintedAt({ u, v }: { u: number; v: number }):Contact|undefined {
+  if (!mask) return;
+  if (reference.value || assembly.value) return inside(mask,u,v) ? {area:"body",side:1} : undefined;
   // Reuse the artwork mask and clips in their local spaces. A tail that
   // has swung to the other side can be touched at its visible position.
   const raw = {x:u * 1311, y:v * 1128};
   const point = trunk ? unproject(raw, [540,625], trunk) : raw;
   const ctx = tiles.get("torso")?.getContext("2d");
-  if (!point || !ctx) return false;
+  if (!point || !ctx) return;
   const imageMask = mask;
   const covers = (part: Part, transform?: PartTransform) => {
     const p = transform ? unproject(point, part.pivot, transform) : point;
-    if (!p) return false;
+    if (!p) return;
     const y = p.y - (fins.get(part.name)?.offsetAt(p.x - part.box[0]) ?? 0);
-    return inside(imageMask, p.x / 1311, y / 1128)
-      && ctx.isPointInPath(paths.get(part.name)!, p.x, y);
+    if (inside(imageMask,p.x/1311,y/1128) && ctx.isPointInPath(paths.get(part.name)!,p.x,y))
+      return contactAt(part.name,p.x,y,!!transform && transform.sx<0);
   };
   for (const part of hitParts) {
-    if (covers(part, trunk ? transforms.get(part.name) : undefined)) return true;
+    const target = covers(part, trunk ? transforms.get(part.name) : undefined);
+    if (target) return target;
   }
-  return !!secondTransform && covers(tail, secondTransform);
+  return trunk && secondTransform && covers(tail, secondTransform);
 }
 function beginStroke(clientX: number, clientY: number, at: number) {
   const point = hit({clientX, clientY});
@@ -352,7 +398,8 @@ function move(event: PointerEvent) {
   if (!touch && (event.buttons || event.pointerType !== "mouse")) return release();
   const point = locate(event);
   if (!point) return leave();
-  if (!paintedAt(point)) { leave(); notice(event, point); return; }
+  const target = paintedAt(point);
+  if (!target) { leave(); notice(event, point); return; }
   const { u, v } = point;
   lastGaze = performance.now();
   // A single cursor placement before/after a Windows drag is not a
@@ -372,33 +419,34 @@ function move(event: PointerEvent) {
   }
   if (demo) release();
   const at = event.timeStamp + (host.performance.timeOrigin - performance.timeOrigin);
-  const sweeping = !!motion.move(26 + u * 228, 27 + v * 196, at);
+  const sweeping = !!motion.move(26 + u * 228, 27 + v * 196, at, target);
   if (!props.desktop || sweeping) emit("touch", sweeping);
-  if (sweeping) {
+  if (sweeping && !props.practice) {
     if (props.desktop && tickle.sample(u, v, at)) emit("tickle");
     if (contact.sample(at)) emit("delight");
   }
   schedule();
 }
 
-function preview(fast: boolean) {
-  if (!running.value) return;
+function preview(fast: boolean, area?:Area) {
+  if (!running.value || !ready.value || (area && !props.practice)) return;
   release();
   const start = performance.now();
-  motion.move(fast ? 74 : 80, 132, start);
-  demo = { fast, start };
+  if (area) {
+    showGuide(rehearse(area,0,start));
+    report(area);
+  } else motion.move(fast ? 74 : 80, 132, start);
+  demo = { fast, start, area };
   schedule();
 }
 
 function stop() {
-  endContact();
+  release();
   host.cancelAnimationFrame(frame);
   frame = 0;
   drawClock.reset();
   host.clearTimeout(blinkTimer);
   if (props.quiet || reduced.value || assembly.value) naturalBlink.reset();
-  demo = undefined;
-  motion.release();
 }
 
 function syncVisibility() { hidden.value = host.document.hidden; }
@@ -494,10 +542,11 @@ onBeforeUnmount(() => {
             :style="position(part)" />
           <FaceLayer ref="faceLayer" v-show="!assembly" />
           <canvas v-if="isSignal(visibleFace) || visibleFace === 'pocketWarmth' || visibleFace === 'oneMoreBubble'" ref="propTile" class="story-prop"/>
-          <svg v-if="visibleFace === 'inspectBell' || visibleFace === 'pocketWarmth' || visibleFace === 'bellDuet'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
+          <svg v-if="bellTouched || visibleFace === 'inspectBell' || visibleFace === 'pocketWarmth' || visibleFace === 'bellDuet'" ref="bellLight" class="bell-light" viewBox="-56 -56 112 112">
             <path fill="#fffdd7" stroke="#ffed89" stroke-width="3" d="M0 -53 Q4 -5 45 0 Q4 5 0 53 Q-4 5 -45 0 Q-4 -5 0 -53Z"/>
             <circle r="10" fill="white"/>
           </svg>
+          <i v-if="practice" ref="guidePoint" class="guide-point"/>
           <slot />
         </div>
         <span ref="rightEdge" class="right-edge" aria-hidden="true"></span>
@@ -545,6 +594,8 @@ onBeforeUnmount(() => {
 .right-edge { position: absolute; inset: 0 0 0 auto; width: 0; pointer-events: none; }
 .rig { transform-origin: calc(540 / 1311 * 100%) calc(625 / 1128 * 100%); }
 .bell-light { position:absolute; left:24.26%; top:84.75%; width:8.54%; opacity:0; pointer-events:none; }
+.guide-point {position:absolute;display:none;pointer-events:none;width:5.5%;min-width:10px;aspect-ratio:1;transform:translate(-50%,-50%);
+  border:2px solid white;border-radius:50%;background:#057777;box-shadow:0 0 0 5px #fff9,0 1px 8px 5px #00526855}
 .rig > canvas { position: absolute; }
 .story-prop { left:0; top:0; width:calc(240 / 1311 * 100%); aspect-ratio:1; pointer-events:none; }
 .other-lobe { display: none; }

@@ -1,4 +1,5 @@
 import type { IdleFace } from "./life";
+import { respond } from "./touchAreas.ts";
 import type { createLayeredMotion } from "../components/experiments/layeredMotion";
 
 export type ActingFace = IdleFace | "attentive" | "tender" | "still" | "nod" | "embrace" | "nuzzle";
@@ -9,7 +10,7 @@ export type Stroke = ReturnType<ReturnType<typeof createLayeredMotion>["step"]>;
 const neutral = {
   far: 1, near: 1, arch: 1, brow: 0, glance: 0, glanceY: 0, blush: 0, peer: 0, glint: 0,
   width: 35, gape: 76, bend: 14, pout: 0, star: 0, tears: 0, spiral: 0,
-  roll: 0, lift: 0, shift: 0, fan: 0, slow: 0, squash: 0, curl: 0, wag: 0,
+  roll: 0, lift: 0, shift: 0, fan: 0, slow: 0, squash: 0, curl: 0, wag: 0, crest: 0,
 };
 export type Pose = typeof neutral;
 const keys = Object.keys(neutral) as (keyof Pose)[];
@@ -343,7 +344,9 @@ function direct(p: Pose, face: ActingFace, ms: number, from: ActingFace, input?:
       break;
     }
     case "snug":
-      if (ms < 130) { p.far = p.near = .76; p.lift = -7; }
+      if (input?.touch && input.mood==="content") {
+        respond(p,input.touch,input.energy,input.turn,input.beat);
+      } else if (ms < 130) { p.far = p.near = .76; p.lift = -7; }
       else if (input?.mood === "content") {
         // The hand supplies the rhythm. Keep a soft closed smile at low
         // speed, then open the jaw as each stroke picks up momentum.
@@ -519,7 +522,7 @@ export function joints(p: Pose, phase: number, input: Stroke) {
   return {
     left: input.left * .72 + fan - p.curl*21,
     right: input.right * .65 - (p.fan + 4.6 * stroke(104)) + p.curl*25,
-    dorsal: -input.tail * .2 + 1.9 * wave(phase - 80, 2700) + .2 * fan,
+    dorsal: -input.tail * .2 + 1.9 * wave(phase - 80, 2700) + .2 * fan + p.crest,
     tail: input.tail * .55 + p.curl*6 + p.wag + 3.6 * wave(phase - 215, 2700) - 1.9 * stroke(260),
     shift: input.turn * 42 + p.shift,
     roll: input.turn * 7 + 1.8 * input.beat + p.roll + .9 * wave(phase, 2700),

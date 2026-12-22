@@ -1,4 +1,5 @@
 import { holdMs as HOLD_MS } from "../../pet/life.ts";
+import { createContactTrack, type Contact } from "../../pet/touchAreas.ts";
 
 // All coordinates are in the preview's 280px design space, time in milliseconds.
 export type Reaction = "relaxed" | "curious" | "content" | "surprised";
@@ -7,6 +8,7 @@ type Sample = { x: number; y: number; at: number };
 const clamp = (x: number) => Math.max(-1, Math.min(1, x));
 
 export function createLayeredMotion() {
+  const contact = createContactTrack();
   let sample: Sample | undefined;
   let stroke = -Infinity;
   let surprise = -Infinity;
@@ -37,7 +39,7 @@ export function createLayeredMotion() {
     gazeY = clamp(y);
   }
 
-  function move(x: number, y: number, at: number) {
+  function move(x: number, y: number, at: number, target?:Contact) {
     gazeX = clamp((x - 128) / 75);
     gazeY = clamp((y - 133) / 62);
     const before = sample;
@@ -45,6 +47,7 @@ export function createLayeredMotion() {
     if (before && at - before.at < 8) return;
     sample = { x, y, at };
     if (!before || at - before.at > HOLD_MS) {
+      contact.clear();
       stroke = -Infinity;
       began = undefined;
       nuzzling = false;
@@ -65,10 +68,12 @@ export function createLayeredMotion() {
     // Only the first fast pass in a stroke is unexpected. A pass during
     // cooldown is familiar too, so don't startle halfway through it later.
     if (at - stroke >= HOLD_MS) {
+      contact.clear();
       swept = false;
       began = before.at;
       travel = 0;
     }
+    contact.accept(target,at);
     travel += distance;
     nuzzling = false;
     if (velocity >= 900 && !swept) {
@@ -80,6 +85,7 @@ export function createLayeredMotion() {
   }
 
   function leave() {
+    contact.clear();
     // A fast pass can cross the whole body between two frames. Let the short
     // startle finish even after the pointer leaves, without extending petting.
     sample = undefined;
@@ -132,7 +138,8 @@ export function createLayeredMotion() {
     const settled = !active && !startled && !nuzzling && energy < 0.001 && Math.abs(rise) < 0.001 && Math.abs(turn) < 0.001
       && Math.abs(lookX - gazeX * 3.5) < 0.01 && Math.abs(lookY - gazeY * 2.5) < 0.01
       && Math.abs(lids - 1) < 0.002 && Math.max(Math.abs(left), Math.abs(right), Math.abs(tail)) < 0.03;
-    return { mood, left, right, tail, lookX, lookY, lids, settled, energy, turn, rise,
+    const touch = active && !startled ? contact.sample(now) : undefined;
+    return { mood, left, right, tail, lookX, lookY, lids, settled, energy, turn, rise, touch,
       beat: energy * Math.sin(phase), nuzzle: nuzzling };
   }
 
