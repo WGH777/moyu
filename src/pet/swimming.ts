@@ -277,6 +277,16 @@ export function tailProjection(turn: number, angle: number) {
   };
 }
 
+// Map a point on a painted tile into the trunk's coordinate space.
+export function project(p: Point, pivot: readonly number[], t: PartTransform) {
+  const x = (p.x - pivot[0]) * t.sx, y = (p.y - pivot[1]) * t.sy;
+  const a = t.rotate * Math.PI / 180;
+  return {
+    x:pivot[0] + t.x + x * Math.cos(a) - y * Math.sin(a),
+    y:pivot[1] + t.y + x * Math.sin(a) + y * Math.cos(a),
+  };
+}
+
 export function unproject(p: Point, pivot: readonly number[], t: PartTransform) {
   if (Math.abs(t.sx) < .001 || Math.abs(t.sy) < .001) return;
   const x = p.x - t.x - pivot[0], y = p.y - t.y - pivot[1];

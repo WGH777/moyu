@@ -7,6 +7,7 @@ import Fish from "./components/experiments/TuantuanIdlePreview.vue";
 import CaptionSwitch from "./pet/CaptionSwitch.vue";
 import SignalPanel from "./pet/SignalPanel.vue";
 import WardrobePanel from "./pet/WardrobePanel.vue";
+import TouchPractice from "./pet/TouchPractice.vue";
 import { createSignalSettings, isSignal, signals } from "./pet/signals";
 import Lagoon from "./pet/Lagoon.vue";
 import SeekControls from "./pet/SeekControls.vue";
@@ -46,9 +47,10 @@ const playing = ref(false);
 const score = ref(0);
 const spot = ref({ x: 0, y: 0 });
 const bubble = ref({ x: 25, y: 25 });
-type Panel = "settings" | "faces" | "signal" | "wardrobe";
+type Panel = "settings" | "faces" | "signal" | "wardrobe" | "practice";
 const menu = ref<Panel | "">("");
 const wardrobeEntry = ref<HTMLButtonElement>();
+const practiceEntry = ref<HTMLButtonElement>();
 const dragging = ref(false);
 const panel = ref<InstanceType<typeof ListeningPanel>>();
 const talkButton = ref<HTMLButtonElement>();
@@ -320,6 +322,7 @@ function stopVisibleStory() {
 }
 async function open(which: Panel) {
   const returning = menu.value === "wardrobe" && which === "settings";
+  const fromPractice = menu.value === "practice" && which === "faces";
   if (hunt.value) voyage.reset();
   desktop.hide();
   resetBeat();
@@ -335,6 +338,7 @@ async function open(which: Panel) {
   else if (dialog.value) {
     dialog.value.scrollTop = 0;
     if (returning) wardrobeEntry.value?.focus();
+    else if (fromPractice) practiceEntry.value?.focus();
     else dialog.value.querySelector<HTMLButtonElement>(".cross")?.focus({preventScroll:true});
   }
 }
@@ -472,7 +476,7 @@ onBeforeUnmount(() => {
       <div ref="swimmer" class="swimmer" :class="petMotion" @pointerenter="voyage.forgetPointer()"
         @pointerdown="press" @pointermove.capture="move" @pointercancel="endGesture" @pointerup="lift" @lostpointercapture="endGesture">
         <div class="drift">
-          <Fish ref="fish" :screen="popup" companion :outfit="outfit" :name="profile.name" :face="displayFace" :quiet="quiet" :frozen="paused || menu==='signal' || menu==='wardrobe'" :eating="meal"
+          <Fish ref="fish" :screen="popup" companion :outfit="outfit" :name="profile.name" :face="displayFace" :quiet="quiet" :frozen="paused || menu==='signal' || menu==='wardrobe' || menu==='practice'" :eating="meal"
             :navigate="sailing ? navigate : undefined" @delight="cuddleKiss" :desktop="native" @tickle="!hunt && !playing && !menu && tickle()"
             @reaction="reaction = $event" @approach="nearFish" @stroke="!hunt && stroke()" @touch="pet" @unavailable="maskError=true">
             <div v-if="meal" class="crumbs" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -520,12 +524,13 @@ onBeforeUnmount(() => {
       <p class="hint" v-else-if="swimming"><span class="mouse-help">鼠标停在空白水面等我游近 · </span>画线带路 · 画圈有惊喜</p>
       <p class="hint" v-else-if="!mini">{{ maskError ? "暂时无法识别鱼身，请使用上方按钮" : playing ? "点亮水里的五颗大泡泡" : "轻划鱼身来抚摸" }}<template v-if="!maskError && !playing"> · <span class="mouse-help">按住拖动换位置</span><span class="touch-help">长按半秒再拖动</span></template></p>
     </footer>
-    <dialog ref="dialog" :class="{studio:menu==='wardrobe'}" @close="menu=''" @click.self="close" aria-labelledby="panel-title">
+    <dialog ref="dialog" :class="{studio:menu==='wardrobe' || menu==='practice'}" @close="menu=''" @click.self="close" aria-labelledby="panel-title">
       <section>
         <div v-if="menu!=='wardrobe'" class="row heading">
           <h2 id="panel-title">
             <Glyph v-if="menu==='signal'" icon="shell"/>
-            {{ menu==='faces'?'表情图鉴':menu==='signal'?'我们的暗号':'陪伴设置' }}
+            <Glyph v-if="menu==='practice'" icon="hand"/>
+            {{ menu==='faces'?'表情图鉴':menu==='signal'?'我们的暗号':menu==='practice'?'抚摸练习':'陪伴设置' }}
           </h2>
           <button class="cross" aria-label="关闭面板" @click="close"><Glyph icon="close"/></button>
         </div>
@@ -534,8 +539,15 @@ onBeforeUnmount(() => {
           :host="current" :web="!native" @back="open('settings')" @done="close"/>
         <SignalPanel v-else-if="menu==='signal'" :settings="signalSettings" :host="current" :outfit="outfit" :name="profile.name"
           :quiet="quiet" @done="applySignal"/>
+        <TouchPractice v-else-if="menu==='practice'" :host="current" :name="profile.name" :outfit="outfit"
+          :quiet="quiet || paused" @back="open('faces')" @done="close"/>
         <template v-else-if="menu==='faces'">
-          <p>选一个表情，看看{{ profile.name }}的反应。</p>
+          <div class="practice-entry">
+            <span>选一个表情，看看{{ profile.name }}的反应。</span>
+            <button ref="practiceEntry" v-if="!native" type="button" :disabled="quiet || paused || maskError" @click="open('practice')">
+              <Glyph icon="hand"/>抚摸练习
+            </button>
+          </div>
           <div class="faces">
             <button v-for="pose in expressions" :key="pose" @click="select(pose)">{{ faces[pose] }}</button>
           </div>
