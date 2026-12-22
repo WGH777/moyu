@@ -61,8 +61,8 @@ section p {font-size:14px;color:#547184;line-height:1.6;margin:14px 0}
 .cross {width:35px;height:35px;border-radius:50%;background:#eaf4f3}
 .faces {display:grid;gap:8px;grid-template-columns:repeat(4,1fr)}
 .practice-entry {display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:12px;color:#466978;font-size:14px}
-.practice-entry span {min-width:0;overflow-wrap:anywhere}
-.practice-entry button {background:#d7f4eb;border-radius:20px;color:#115e60;min-height:36px;padding:0 10px;white-space:nowrap;font-weight:650}
+.practice-entry button {flex:1;background:#d7f4eb;border-radius:20px;color:#115e60;min-height:36px;padding:0 10px;white-space:nowrap;font-weight:650}
+.practice-entry button+button {background:#ffebbf;color:#81421f}
 @media(max-width:410px),(max-height:550px){.practice-entry{font-size:12px;margin-bottom:7px}.practice-entry button{padding:0 7px}}
 .chip,.faces button,.done,input {min-width:0;flex:1;border-radius:14px;min-height:39px;background:#e6f3f4;font-size:14px;font-weight:600}
 .faces button {min-height:52px}

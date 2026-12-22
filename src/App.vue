@@ -8,6 +8,8 @@ import CaptionSwitch from "./pet/CaptionSwitch.vue";
 import SignalPanel from "./pet/SignalPanel.vue";
 import WardrobePanel from "./pet/WardrobePanel.vue";
 import TouchPractice from "./pet/TouchPractice.vue";
+import HabitPanel from "./pet/HabitPanel.vue";
+import type { Area } from "./pet/touchAreas";
 import { createSignalSettings, isSignal, signals } from "./pet/signals";
 import Lagoon from "./pet/Lagoon.vue";
 import SeekControls from "./pet/SeekControls.vue";
@@ -28,7 +30,7 @@ const { available, popup, current, enter, leave } = useFloatingWindow(!native,
   () => { cancel(); close(); }, () => say("浏览器暂时无法打开小窗"));
 const { profile, stored, outfit, previousOutfit, wearOutfit, bond, face, moment, listening, actingFace, accompany, resting, asleep, paused, gain, meal, speech, reaction, reduced,
   quiet, approach, touch, say, strokeReply, express, previewStory, cancelStory, reward, feed: offerMeal, chime, stroke, tap, tickle,
-  resetRhythm, toggleSound, trySignal, signalBeat, resetBeat } = useCompanion(current, native);
+  resetRhythm, toggleSound, trySignal, signalBeat, resetBeat, habitsEnabled } = useCompanion(current, native);
 const signalSettings = createSignalSettings();
 const signal = ref(signalSettings.state().active);
 const { onPointerDown, cancelWindowDrag } = useWindowDrag({
@@ -47,10 +49,11 @@ const playing = ref(false);
 const score = ref(0);
 const spot = ref({ x: 0, y: 0 });
 const bubble = ref({ x: 25, y: 25 });
-type Panel = "settings" | "faces" | "signal" | "wardrobe" | "practice";
+type Panel = "settings" | "faces" | "signal" | "wardrobe" | "practice" | "habits";
 const menu = ref<Panel | "">("");
 const wardrobeEntry = ref<HTMLButtonElement>();
 const practiceEntry = ref<HTMLButtonElement>();
+const habitsEntry = ref<HTMLButtonElement>();
 const dragging = ref(false);
 const panel = ref<InstanceType<typeof ListeningPanel>>();
 const talkButton = ref<HTMLButtonElement>();
@@ -141,12 +144,12 @@ function holdForInteraction() {
   if (native) cancelWindowDrag();
   if (sailing.value) voyage.hold();
 }
-function pet(sweeping:boolean) {
+function pet(sweeping:boolean, area?:Area) {
   if (hunt.value) return;
   if (!sweeping && isSignal(actingFace.value)) return;
   if (sweeping && signalBeat.value !== "idle") resetBeat();
   if (native) resetRhythm();
-  touch("stroke");
+  touch("stroke", playing.value || menu.value ? undefined : area);
   holdForInteraction();
 }
 function nearFish(near: boolean) {
@@ -323,6 +326,7 @@ function stopVisibleStory() {
 async function open(which: Panel) {
   const returning = menu.value === "wardrobe" && which === "settings";
   const fromPractice = menu.value === "practice" && which === "faces";
+  const fromHabits = menu.value === "habits" && which === "faces";
   if (hunt.value) voyage.reset();
   desktop.hide();
   resetBeat();
@@ -339,6 +343,7 @@ async function open(which: Panel) {
     dialog.value.scrollTop = 0;
     if (returning) wardrobeEntry.value?.focus();
     else if (fromPractice) practiceEntry.value?.focus();
+    else if (fromHabits) habitsEntry.value?.focus();
     else dialog.value.querySelector<HTMLButtonElement>(".cross")?.focus({preventScroll:true});
   }
 }
@@ -530,7 +535,8 @@ onBeforeUnmount(() => {
           <h2 id="panel-title">
             <Glyph v-if="menu==='signal'" icon="shell"/>
             <Glyph v-if="menu==='practice'" icon="hand"/>
-            {{ menu==='faces'?'表情图鉴':menu==='signal'?'我们的暗号':menu==='practice'?'抚摸练习':'陪伴设置' }}
+            <Glyph v-if="menu==='habits'" icon="spark"/>
+            {{ menu==='faces'?'表情图鉴':menu==='signal'?'我们的暗号':menu==='practice'?'抚摸练习':menu==='habits'?'团团的小习惯':'陪伴设置' }}
           </h2>
           <button class="cross" aria-label="关闭面板" @click="close"><Glyph icon="close"/></button>
         </div>
@@ -541,12 +547,14 @@ onBeforeUnmount(() => {
           :quiet="quiet" @done="applySignal"/>
         <TouchPractice v-else-if="menu==='practice'" :host="current" :name="profile.name" :outfit="outfit"
           :quiet="quiet || paused" @back="open('faces')" @done="close"/>
+        <HabitPanel v-else-if="menu==='habits'" :enabled="habitsEnabled" :quiet="quiet" :meal="meal" :paused="paused" :failed="maskError"
+          @toggle="habitsEnabled=!habitsEnabled" @play="watchStory" @back="open('faces')" @done="close"/>
         <template v-else-if="menu==='faces'">
-          <div class="practice-entry">
-            <span>选一个表情，看看{{ profile.name }}的反应。</span>
-            <button ref="practiceEntry" v-if="!native" type="button" :disabled="quiet || paused || maskError" @click="open('practice')">
+          <div v-if="!native" class="practice-entry">
+            <button ref="practiceEntry" type="button" :disabled="quiet || paused || maskError" @click="open('practice')">
               <Glyph icon="hand"/>抚摸练习
             </button>
+            <button ref="habitsEntry" type="button" @click="open('habits')"><Glyph icon="spark"/>小习惯</button>
           </div>
           <div class="faces">
             <button v-for="pose in expressions" :key="pose" @click="select(pose)">{{ faces[pose] }}</button>
@@ -578,6 +586,8 @@ onBeforeUnmount(() => {
             <Glyph icon="shell"/>{{ signal ? signals[signal].name : '约个暗号' }}<span aria-hidden="true">›</span>
           </button></div>
           <CaptionSwitch v-if="!native" />
+          <div v-if="native" class="row"><b>小习惯</b><button type="button" class="chip" :disabled="quiet" :aria-pressed="habitsEnabled"
+            @click="habitsEnabled=!habitsEnabled">{{ quiet?'减少动态已开启':habitsEnabled?'本次自动表演':'本次已停用' }}</button></div>
           <div class="row"><b>减少动态</b><button class="chip" :disabled="reduced" :aria-pressed="quiet" @click="profile.quiet=!profile.quiet">{{ reduced?'跟随系统':quiet?'已开启':'已关闭' }}</button></div>
           <p v-if="native">右键点鱼身或按 Shift + F10 打开操作，按 Esc 收起。左键按住拖动，轻扫抚摸。试试换个节奏点它。每分钟可喂食一次。</p>
           <p v-else>鼠标移过或手指轻划来抚摸。按住鱼身拖动，手机上请先长按半秒。每分钟可喂食一次。{{ quiet ? '减少动态时暂停游泳和气泡特效。' : '连续轻抚三秒还有小惊喜。' }}</p>

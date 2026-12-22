@@ -8,6 +8,14 @@ defineProps<{ icon: string }>();
       <path d="M7 4 Q2 0 2 5 Q2 8 7 11 Q14 6 11 4 Q9 2 7 4" fill="#ff6d72" stroke="#dd5557"/>
       <path d="M14 23 Q20 23 20 29" fill="none"/>
     </g>
+    <g v-else-if="icon==='flower'" stroke-width="2" stroke="#bc6828" fill="#ffd365">
+      <path d="M15 13C6 0 28 -1 25 13C37 5 43 24 28 23C41 34 20 41 20 28C15 42 -1 30 12 23C-2 23 1 6 15 13Z"/>
+      <circle cx="20" cy="20" r="6" fill="#fffbe3"/>
+    </g>
+    <g v-else-if="icon==='tail'" stroke-width="2" stroke="#895493">
+      <path d="M5 20C13 20 22 -1 33 6Q39 12 31 20Q38 30 31 34C20 39 14 22 5 23Z" fill="#dca5df"/>
+      <path d="M13 21L28 12M13 21L29 27M13 21L25 20" stroke="#fff0dc"/>
+    </g>
     <g v-else-if="icon==='seek'" stroke="#23687a" stroke-width="2.6">
       <path d="M24 24L35 35" stroke-width="6"/>
       <circle cx="16.5" cy="16.5" r="12.8" fill="#a4eee7"/>

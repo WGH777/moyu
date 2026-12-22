@@ -15,6 +15,15 @@ const twinkle = [0,0,450,0,680,1,930,.6,1210,0];
 const sound = [0,0,210,1,445,.85,690,0];
 
 export function storyPropAt(face: ActingFace, ms: number) {
+  if (face==="tidyFlower" && ms>1340 && ms<2170) {
+    const t=(ms-1340)/830;
+    return {x:523+33*t, y:345-51*t, size:.84*Math.sin(Math.PI*t), pop:0};
+  }
+  if (face==="bellEcho" && ms>685 && ms<2010) {
+    const t=(ms-685)/1325;
+    return {x:231-176*Math.sin(Math.PI*t*.73), y:918-481*t,
+      size:.78*Math.sin(Math.PI*t)**.55, pop:0};
+  }
   if (face === "finWink" && ms > 450 && ms < 1210) {
     const t = (ms-450)/760;
     return { x:738+85*t, y:570-89*t, size:curve(ms,twinkle), pop:0 };
@@ -170,7 +179,8 @@ export function drawStoryProp(canvas: HTMLCanvasElement, face: ActingFace, ms: n
   c.translate(canvas.width / 2, canvas.height / 2);
   c.scale(scale * prop.size, scale * prop.size);
   c.lineJoin = c.lineCap = "round";
-  if (face === "finWink") glint(c);
+  if (face === "finWink" || face === "tidyFlower") glint(c);
+  else if (face === "bellEcho") note(c,false);
   else if (face === "bellDuet") note(c,ms>=1360);
   else if (face === "pocketWarmth") heart(c);
   else {
