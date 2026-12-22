@@ -2,6 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Fish from "../components/experiments/TuantuanIdlePreview.vue";
 import PreviewReef from "./PreviewReef.vue";
+import Glyph from "./Glyph.vue";
+import LookbookPanel from "./LookbookPanel.vue";
+import PortraitPanel from "./PortraitPanel.vue";
 import { coats } from "./coats";
 import type { OutfitAction, OutfitResult } from "./useProfile";
 import { original, wardrobe, slots, sameOutfit, sameDetails, type Outfit, type Slot } from "./outfit";
@@ -9,13 +12,20 @@ import OutfitIcon from "./OutfitIcon.vue";
 import { moves, useFittingMoves } from "./wardrobe";
 
 const props = defineProps<{
-  name:string; host:Window; quiet:boolean;
+  name:string; host:Window; quiet:boolean; web:boolean;
   outfit:Outfit; previous?:Outfit; theme:number; lights:string[];
   wear:(action:OutfitAction)=>OutfitResult;
 }>();
 defineEmits<{ back:[]; done:[] }>();
 
-// Closing the panel discards both drafts, including on Escape.
+const pages = { fitting:"试衣间", book:"衣橱", photo:"留影" };
+type Page = keyof typeof pages;
+const page = ref<Page>("fitting");
+const model = ref<InstanceType<typeof Fish>>();
+const source = computed(() => model.value?.getArtwork());
+const fittingButton = ref<HTMLButtonElement>();
+
+// The trial survives page switches but never closing the panel, including Escape.
 const choice = ref(props.outfit);
 const slot = ref<Slot>("coat");
 const comparing = ref(false);
@@ -35,7 +45,7 @@ const primary = ref<HTMLButtonElement>();
 const { turning, face, play, step, stop } = useFittingMoves();
 
 function show(move:keyof typeof moves) {
-  if (props.quiet || !ready.value || props.host.document.hidden) return;
+  if (page.value!=="fitting" || props.quiet || !ready.value || props.host.document.hidden) return;
   play(move);
 }
 watch(() => props.quiet, stop);
@@ -53,6 +63,17 @@ function choose(next:Outfit) {
   choice.value = next;
   error.value = message.value = "";
 }
+function visit(next:Page) {
+  if (page.value===next) return;
+  stop();
+  comparing.value=false;
+  page.value=next;
+  if (next==="fitting") void nextTick(()=>fittingButton.value?.focus());
+}
+function tryLook(set:Outfit) {
+  choose(set);
+  visit("fitting");
+}
 function save(action:OutfitAction) {
   const next = action === "undo" ? props.previous : action;
   if (!next || !ready.value || comparing.value) return;
@@ -69,11 +90,30 @@ function save(action:OutfitAction) {
 </script>
 
 <template>
-  <div class="wardrobe">
+  <div class="row heading">
+    <h2 id="panel-title" class="sr-title">团团{{ pages[page] }}</h2>
+    <div class="studio-pages" role="group" aria-label="装扮与留影">
+      <button v-for="(label,key) in pages" :key="key" type="button"
+        :ref="el=>{if (key==='fitting') fittingButton=el as HTMLButtonElement}"
+        :aria-pressed="page===key" :disabled="key!=='fitting' && (!source || unavailable)" @click="visit(key)">
+        <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none"
+          stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+          <path v-if="key==='fitting'" d="M9 6a3 3 0 1 1 4 2.8Q12 9 12 11L2.5 17Q1 19 4 19H20Q23 19 21.5 17L12 11"/>
+          <path v-if="key==='book'" d="M12 21Q2 14 2 8A5.4 5.4 0 0 1 12 5.4A5.4 5.4 0 0 1 22 8Q22 14 12 21Z"/>
+          <g v-if="key==='photo'"><path d="M4 7H7L9 4H15L17 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18V9Q2 7 4 7Z"/><circle cx="12" cy="13" r="4"/></g>
+        </svg>{{ label }}
+      </button>
+    </div>
+    <button type="button" class="cross" aria-label="关闭面板" @click="$emit('done')"><Glyph icon="close"/></button>
+  </div>
+  <LookbookPanel v-if="page==='book' && source" :image="source" :choice="choice" @try="tryLook"/>
+  <PortraitPanel v-if="page==='photo' && source" :image="source" :choice="choice" :light="light" :lights="lights"
+    :web="web" @back="visit('fitting')"/>
+  <div class="wardrobe" :hidden="page!=='fitting'">
     <div class="fitting" :class="['dawn','sunset','moon'][light]">
       <PreviewReef/>
       <div class="model" v-if="!unavailable" aria-hidden="true">
-        <Fish companion desktop fitting :screen="host" :name="name" :outfit="preview" :quiet="quiet" :face="face"
+        <Fish ref="model" companion desktop fitting :screen="host" :name="name" :outfit="preview" :quiet="quiet || page!=='fitting'" :face="face"
           :navigate="turning || face!=='normal' ? step : undefined" @assembled="assembled=$event" @unavailable="unavailable=true;stop()"/>
       </div>
       <span class="tag">{{ comparing ? '原样' : dirty ? '试穿' : '当前' }} · {{ nameOf(preview,'coat') }}</span>
@@ -132,6 +172,16 @@ function save(action:OutfitAction) {
 </template>
 
 <style scoped>
+.sr-title {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.studio-pages {display:flex;align-items:center;gap:3px;flex:1;font-size:15px;font-weight:700}
+.studio-pages button {min-height:36px;flex:1;border-radius:18px;white-space:nowrap}
+.studio-pages button:first-child {flex:1.25}
+.studio-pages button[aria-pressed=true] {color:#0e635f;background:#d3f1e9}
+@media(max-width:380px) {
+  .studio-pages {font-size:13px}
+  .studio-pages svg {width:16px}
+  .studio-pages button {gap:2px}
+}
 .wardrobe {--teal:#106e6d;font-size:14px}
 .fitting {position:relative;isolation:isolate;overflow:hidden;border-radius:19px;height:clamp(160px,30vh,246px);
   background:radial-gradient(ellipse at 51% 0,#fffde9c9,transparent 75%),linear-gradient(#a2ede6,#51cbd3 63%,#279db1)}

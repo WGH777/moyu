@@ -211,7 +211,11 @@ function draw(p: Pose, input: Stroke, blink: number, clock: number, neutral: boo
   }
   c.restore();
 }
-defineExpose({ init, draw });
+function stamp(context:Context) {
+  if (!surface.value?.getContext("2d")) throw new Error("无法绘制表情");
+  context.drawImage(surface.value,72,320,720,600);
+}
+defineExpose({ init, draw, stamp });
 </script>
 
 <template>
